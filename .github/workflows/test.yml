@@ -24,7 +24,7 @@ jobs:
       matrix:
         go-version:
           - stable
-          - '1.27.0'
+          - '1.27'
         go-version-file:
           - ''
         include:

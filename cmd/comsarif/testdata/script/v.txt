@@ -1,6 +1,6 @@
 exec comsarif -v
 ! stdout .
-stderr 'WPry'
+stderr 'ComSARIF'
 stderr 'https://github.com/typisttech/comsarif'
 stderr 'https://github.com/sponsors/tangrufus'
 stderr 'https://typist.tech/contact'

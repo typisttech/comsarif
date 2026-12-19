@@ -158,7 +158,7 @@ func printVersion(w io.Writer) {
 	fmt.Fprint(w, art)
 
 	fmt.Fprintf(w, version,
-		"WPry",
+		"ComSARIF",
 		ver,
 		url,
 		runtime.Version(),

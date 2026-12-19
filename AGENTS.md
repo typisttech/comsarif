@@ -13,3 +13,14 @@ golangci-lint run
 # Fix linting issues
 golangci-lint run --fix
 ```
+
+## SARIF ordering
+
+Keep SARIF rules and results deterministic. Process advisories, ignored advisories,
+then abandoned packages. Sort package keys within each section and preserve the
+order of advisories within each package.
+
+## Input assumptions
+
+Assume advisory IDs are unique within each package. Different packages can
+share an advisory ID. Skip duplicate detection and deduplication for advisory IDs.

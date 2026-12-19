@@ -1,0 +1,42 @@
+exec comsarif --audit audit.json --lock composer.lock
+! stderr .
+findings
+cmp stdout findings.golden
+
+-- audit.json --
+{
+  "abandoned": {"vendor/z": null, "vendor/a": null},
+  "ignored-advisories": {
+    "vendor/z": [{"advisoryId":"A","packageName":"vendor/z","affectedVersions":"*"}],
+    "vendor/a": [
+      {"advisoryId":"Z","packageName":"vendor/a","affectedVersions":"*"},
+      {"advisoryId":"A","packageName":"vendor/a","affectedVersions":"*"}
+    ]
+  },
+  "advisories": {
+    "vendor/z": [{"advisoryId":"Z","packageName":"vendor/z","affectedVersions":"*"}],
+    "vendor/b": [
+      {"advisoryId":"Z","packageName":"vendor/b","affectedVersions":"*"},
+      {"advisoryId":"A","packageName":"vendor/b","affectedVersions":"*"}
+    ]
+  }
+}
+
+-- composer.lock --
+{
+  "packages": [
+    {"name":"vendor/z"},
+    {"name":"vendor/b"},
+    {"name":"vendor/a"}
+  ]
+}
+
+-- findings.golden --
+advisory/vendor/b/Z composer.lock:4:6-4:23 1e29ee1d9bbd1ebe:1
+advisory/vendor/b/A composer.lock:4:6-4:23 1e29ee1d9bbd1ebe:1
+advisory/vendor/z/Z composer.lock:3:6-3:23 436f20691093c206:1
+advisory/vendor/a/Z composer.lock:5:6-5:23 b565fe6a5160deee:1
+advisory/vendor/a/A composer.lock:5:6-5:23 b565fe6a5160deee:1
+advisory/vendor/z/A composer.lock:3:6-3:23 436f20691093c206:1
+abandoned composer.lock:5:6-5:23 b565fe6a5160deee:1
+abandoned composer.lock:3:6-3:23 436f20691093c206:1

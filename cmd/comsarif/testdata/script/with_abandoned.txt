@@ -1,6 +1,7 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
@@ -15,3 +16,6 @@ stdout .
   "packages": [{"name": "vendor/old-package"}],
   "packages-dev": []
 }
+
+-- findings.golden --
+abandoned composer.lock:2:17-2:45 429b5fcf3366104e:1

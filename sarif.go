@@ -7,6 +7,10 @@ import (
 	"github.com/owenrumney/go-sarif/v3/pkg/report/v210/sarif"
 )
 
+// NewReport converts a Composer audit and composer.lock into a SARIF report.
+// Each input must contain one JSON object with unique keys. Unknown fields
+// are ignored. Every package reported by an advisory, an ignored advisory,
+// or an abandonment must appear in composer.lock.
 func NewReport(auditJSON, composerLockJSON io.Reader, rootURI, lockURI string) (*sarif.Report, error) {
 	aud, err := newAudit(auditJSON)
 	if err != nil {
@@ -123,7 +127,7 @@ func truncate(s string, maxLen int) string {
 }
 
 func newLocation(region region, aLoc *sarif.ArtifactLocation) *sarif.Location {
-	r := sarif.NewSimpleRegion(region.line, region.line).
+	r := sarif.NewSimpleRegion(region.startLine, region.endLine).
 		WithStartColumn(region.startColumn).
 		WithEndColumn(region.endColumn)
 

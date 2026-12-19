@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +25,10 @@ func newAudit(r io.Reader) (audit, error) {
 	}
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return audit{}, fmt.Errorf("parse audit JSON: %v", err)
+	}
+
+	if raw.Advisories == nil && raw.IgnoredAdvisories == nil && raw.Abandoned == nil {
+		return audit{}, errors.New("parse audit JSON: missing advisories, ignored-advisories or abandoned")
 	}
 
 	var aud audit
@@ -222,15 +228,17 @@ func (a abandonment) message() string {
 	return sb.String()
 }
 
+// rawAudit requires at least one of advisories, ignored-advisories, or
+// abandoned. Each section accepts a package map, an empty array, or null.
+// An explicit null counts as a present but empty section.
 type rawAudit struct {
 	Advisories        rawAdvisories   `json:"advisories"`
 	IgnoredAdvisories rawAdvisories   `json:"ignored-advisories"`
 	Abandoned         rawAbandonments `json:"abandoned"`
 }
 
-// rawAdvisories is a custom type that accepts either a JSON object
-// mapping package -> []rawAdvisory or an empty array ([]) which will
-// be treated as an empty map.
+// rawAdvisories maps package names to advisory arrays. A null array
+// means the package has no advisories.
 type rawAdvisories map[string][]rawAdvisory
 
 func (as *rawAdvisories) UnmarshalJSON(b []byte) error {
@@ -249,11 +257,20 @@ func (as *rawAdvisories) normalize() ([]advisory, error) {
 	m := *as
 
 	var advs []advisory
-	for pkg, raws := range m {
-		for i, raw := range raws {
+	for _, pkg := range slices.Sorted(maps.Keys(m)) {
+		name := strings.TrimSpace(pkg)
+		for i, raw := range m[pkg] {
 			adv, err := raw.normalize()
 			if err != nil {
 				return nil, fmt.Errorf("package %q advisories[%d]: %w", pkg, i, err)
+			}
+			if adv.packageName != name {
+				return nil, fmt.Errorf(
+					"package %q advisories[%d]: packageName %q does not match package key",
+					pkg,
+					i,
+					adv.packageName,
+				)
 			}
 			advs = append(advs, adv)
 		}
@@ -262,6 +279,9 @@ func (as *rawAdvisories) normalize() ([]advisory, error) {
 	return advs, nil
 }
 
+// rawAdvisory requires non-blank strings for advisoryId, packageName, and
+// affectedVersions. After trimming whitespace, packageName must match the
+// enclosing package key. All other fields are optional.
 type rawAdvisory struct {
 	AdvisoryID         *string             `json:"advisoryId"`
 	PackageName        *string             `json:"packageName"`
@@ -315,6 +335,7 @@ func (a rawAdvisory) normalize() (advisory, error) {
 	}, nil
 }
 
+// rawAdvisorySource entries without a non-blank remoteId are skipped.
 type rawAdvisorySource struct {
 	Name     *string `json:"name"`
 	RemoteID *string `json:"remoteId"`
@@ -332,8 +353,8 @@ func (s rawAdvisorySource) normalize() (advisorySource, error) {
 	}, nil
 }
 
-// rawAbandonments accepts either an object mapping package -> *string or
-// an empty array.
+// rawAbandonments maps package names to replacement strings. A null or
+// blank value means no replacement was suggested. Blank keys are skipped.
 type rawAbandonments map[string]*string
 
 func (as *rawAbandonments) UnmarshalJSON(b []byte) error {
@@ -352,7 +373,7 @@ func (as *rawAbandonments) normalize() []abandonment {
 	m := *as
 
 	norms := make([]abandonment, 0, len(m))
-	for pkg, re := range m {
+	for _, pkg := range slices.Sorted(maps.Keys(m)) {
 		name := normalizeString(&pkg)
 		if name == "" {
 			continue
@@ -360,7 +381,7 @@ func (as *rawAbandonments) normalize() []abandonment {
 
 		norms = append(norms, abandonment{
 			packageName: name,
-			replacement: normalizeString(re),
+			replacement: normalizeString(m[pkg]),
 		})
 	}
 
@@ -369,7 +390,12 @@ func (as *rawAbandonments) normalize() []abandonment {
 
 func unmarshalJSONObjectOrEmptyArray[T any](b []byte, fieldName string, dst *map[string]T) error {
 	b = bytes.TrimSpace(b)
-	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+	if len(b) == 0 {
+		return nil
+	}
+	// Keep omitted sections nil so we can reject documents with no audit sections.
+	if bytes.Equal(b, []byte("null")) {
+		*dst = map[string]T{}
 		return nil
 	}
 

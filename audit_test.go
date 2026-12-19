@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
 func TestNormalizeString(t *testing.T) {
@@ -104,7 +103,7 @@ func TestAdvisorySeverity_String(t *testing.T) {
 	}
 }
 
-func TestAdvisorySeverity_Score(t *testing.T) {
+func TestAdvisorySeverity_score(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -161,7 +160,7 @@ func TestAdvisorySource_String(t *testing.T) {
 	}
 }
 
-func TestAbandonment_Message(t *testing.T) {
+func TestAbandonment_message(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -264,7 +263,7 @@ func TestMarkdownRow(t *testing.T) {
 	}
 }
 
-func TestAdvisory_RuleID(t *testing.T) {
+func TestAdvisory_ruleID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -295,7 +294,7 @@ func TestAdvisory_RuleID(t *testing.T) {
 	}
 }
 
-func TestAdvisory_ExternalID(t *testing.T) {
+func TestAdvisory_externalID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -357,7 +356,7 @@ func TestAdvisory_ExternalID(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Description(t *testing.T) {
+func TestAdvisory_description(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -390,7 +389,7 @@ func TestAdvisory_Description(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Message(t *testing.T) {
+func TestAdvisory_message(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -447,7 +446,7 @@ func TestAdvisory_Message(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Help(t *testing.T) {
+func TestAdvisory_help(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -615,9 +614,9 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 	}{
 		{"empty_object", `{}`, map[string]string{}},
 		{"empty_array", `[]`, map[string]string{}},
-		{"null", `null`, nil},
+		{"null", `null`, map[string]string{}},
 		{"empty_bytes_nil_result", ``, nil},
-		{"whitespace_then_null", `  null  `, nil},
+		{"whitespace_then_null", `  null  `, map[string]string{}},
 		{"object_with_entry", `{"a":"b"}`, map[string]string{"a": "b"}},
 		{"object_multiple_entries", `{"x":"1","y":"2"}`, map[string]string{"x": "1", "y": "2"}},
 	}
@@ -637,7 +636,7 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 	}
 }
 
-func TestUnmarshalJSONObjectOrEmptyArray_Error(t *testing.T) {
+func TestUnmarshalJSONObjectOrEmptyArray_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -673,8 +672,8 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 	}{
 		{"empty_object", `{}`, rawAdvisories{}},
 		{"empty_array", `[]`, rawAdvisories{}},
-		{"null", `null`, nil},
-		{"whitespace_then_null", `  null  `, nil},
+		{"null", `null`, rawAdvisories{}},
+		{"whitespace_then_null", `  null  `, rawAdvisories{}},
 		{"object_with_single_package_no_advisories", `{"vendor/pkg":[]}`, rawAdvisories{"vendor/pkg": {}}},
 		{
 			"object_with_single_advisory",
@@ -703,7 +702,7 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAdvisories_UnmarshalJSON_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -729,7 +728,7 @@ func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_Normalize(t *testing.T) {
+func TestRawAdvisories_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -847,19 +846,14 @@ func TestRawAdvisories_Normalize(t *testing.T) {
 			if err != nil {
 				t.Fatalf("normalize() unexpected error: %v", err)
 			}
-			if diff := cmp.Diff(
-				tt.want,
-				got,
-				cmp.AllowUnexported(advisory{}, advisorySource{}),
-				cmpopts.SortSlices(func(a, b advisory) bool { return a.id < b.id }),
-			); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(advisory{}, advisorySource{})); diff != "" {
 				t.Errorf("normalize() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestRawAdvisories_Normalize_Error(t *testing.T) {
+func TestRawAdvisories_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -898,7 +892,7 @@ func TestRawAdvisories_Normalize_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_Normalize_NilReceiver(t *testing.T) {
+func TestRawAdvisories_normalize_nilReceiver(t *testing.T) {
 	t.Parallel()
 	var ra *rawAdvisories
 	got, err := ra.normalize()
@@ -910,7 +904,7 @@ func TestRawAdvisories_Normalize_NilReceiver(t *testing.T) {
 	}
 }
 
-func TestRawAdvisory_Normalize(t *testing.T) {
+func TestRawAdvisory_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1034,7 +1028,7 @@ func TestRawAdvisory_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisory_Normalize_Error(t *testing.T) {
+func TestRawAdvisory_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1122,7 +1116,7 @@ func TestRawAdvisory_Normalize_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisorySource_Normalize(t *testing.T) {
+func TestRawAdvisorySource_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1171,7 +1165,7 @@ func TestRawAdvisorySource_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisorySource_Normalize_Error(t *testing.T) {
+func TestRawAdvisorySource_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1206,11 +1200,11 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 	}{
 		{"empty_object", `{}`, rawAbandonments{}},
 		{"empty_array", `[]`, rawAbandonments{}},
-		{"null", `null`, nil},
+		{"null", `null`, rawAbandonments{}},
 		{"with_entry", `{"vendor/old":"vendor/new"}`, rawAbandonments{"vendor/old": new("vendor/new")}},
 		{"with_null_replacement", `{"vendor/old":null}`, rawAbandonments{"vendor/old": nil}},
 		{"multiple_entries", `{"a/b":"c/d","e/f":"g/h"}`, rawAbandonments{"a/b": new("c/d"), "e/f": new("g/h")}},
-		{"whitespace_then_null", `  null  `, nil},
+		{"whitespace_then_null", `  null  `, rawAbandonments{}},
 	}
 
 	for _, tt := range tests {
@@ -1228,7 +1222,7 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAbandonments_UnmarshalJSON_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1254,12 +1248,8 @@ func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_Normalize(t *testing.T) {
+func TestRawAbandonments_normalize(t *testing.T) {
 	t.Parallel()
-
-	sortByPkg := cmpopts.SortSlices(func(a, b abandonment) bool {
-		return a.packageName < b.packageName
-	})
 
 	tests := []struct {
 		name   string
@@ -1327,14 +1317,14 @@ func TestRawAbandonments_Normalize(t *testing.T) {
 			t.Parallel()
 			ra := tt.rawAbs
 			got := ra.normalize()
-			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(abandonment{}), sortByPkg); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(abandonment{})); diff != "" {
 				t.Errorf("normalize() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestRawAbandonments_Normalize_NilReceiver(t *testing.T) {
+func TestRawAbandonments_normalize_nilReceiver(t *testing.T) {
 	t.Parallel()
 	var ra *rawAbandonments
 	got := ra.normalize()
@@ -1352,6 +1342,21 @@ func TestNewAudit(t *testing.T) {
 		wantAdvisoryLen int
 		wantAbandonLen  int
 	}{
+		{"null_advisories", `{"advisories":null}`, 0, 0},
+		{"null_ignored_advisories", `{"ignored-advisories":null}`, 0, 0},
+		{"null_abandoned", `{"abandoned":null}`, 0, 0},
+		{"null_advisories_with_abandoned", `{"advisories":null,"abandoned":{"vendor/old":null}}`, 0, 1},
+		{"only_advisories_array", `{"advisories":[]}`, 0, 0},
+		{"only_advisories_object", `{"advisories":{}}`, 0, 0},
+		{"all_policies_disabled", `{"abandoned":[],"filter":[],"cooldown":[]}`, 0, 0},
+		{"advisories_disabled", `{"abandoned":{"vendor/old":null},"filter":[],"cooldown":[]}`, 0, 1},
+		{"only_abandoned", `{"abandoned":[]}`, 0, 0},
+		{
+			"only_ignored_advisories",
+			`{"ignored-advisories":{"a/b":[{"advisoryId":"ADV-A","packageName":"a/b","affectedVersions":"<1.0"}]}}`,
+			1,
+			0,
+		},
 		{
 			"empty_advisories_and_abandoned_as_objects",
 			`{"advisories":{},"ignored-advisories":{},"abandoned":{}}`,
@@ -1365,8 +1370,8 @@ func TestNewAudit(t *testing.T) {
 			0,
 		},
 		{
-			"null_fields",
-			`{"advisories":null,"ignored-advisories":null,"abandoned":null}`,
+			"optional_null_fields",
+			`{"advisories":[],"ignored-advisories":null,"abandoned":null}`,
 			0,
 			0,
 		},
@@ -1451,13 +1456,18 @@ func TestNewAudit(t *testing.T) {
 	}
 }
 
-func TestNewAudit_Error(t *testing.T) {
+func TestNewAudit_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		json string
 	}{
+		{"empty_object", `{}`},
+		{"null_document", `null`},
+		{"unrelated_object", `{"packages":[]}`},
+		{"second_document", `{"advisories":[]}{}`},
+		{"trailing_data", `{"advisories":[]}garbage`},
 		{"empty_input", ``},
 		{"invalid_json", `not json`},
 		{
@@ -1483,6 +1493,31 @@ func TestNewAudit_Error(t *testing.T) {
 			_, err := newAudit(strings.NewReader(tt.json))
 			if err == nil {
 				t.Errorf("newAudit() unexpected success")
+			}
+		})
+	}
+}
+
+func TestNewAudit_packageLists(t *testing.T) {
+	t.Parallel()
+	for _, section := range []string{"advisories", "ignored-advisories"} {
+		t.Run(section, func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct{ list, want string }{
+				{`null`, ""},
+				{`[{"advisoryId":"ADV","packageName":"c/d","affectedVersions":"*"}]`, `package "a/b" advisories[0]`},
+				{`[]`, ""},
+				{`[{"advisoryId":"ADV","packageName":" a/b ","affectedVersions":"*"}]`, ""},
+			} {
+				input := `{"` + section + `":{"a/b":` + tc.list + `}}`
+				_, err := newAudit(strings.NewReader(input))
+				if tc.want == "" {
+					if err != nil {
+						t.Errorf("%s: %v", input, err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), section) || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s: got %v, want error containing %q and %q", input, err, section, tc.want)
+				}
 			}
 		})
 	}

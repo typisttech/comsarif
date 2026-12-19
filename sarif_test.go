@@ -45,7 +45,7 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-func TestNewRegionsHashes(t *testing.T) {
+func TestNewRegions_hashes(t *testing.T) {
 	t.Parallel()
 
 	composerLock := `{
@@ -65,7 +65,7 @@ func TestNewRegionsHashes(t *testing.T) {
 
 	lineHashes := primaryLocationLineHashesByLine([]byte(composerLock))
 	for pkg, reg := range regs {
-		if got, want := reg.hash, lineHashes[reg.line]; got != want {
+		if got, want := reg.hash, lineHashes[reg.startLine]; got != want {
 			t.Errorf("newRegions() fingerprint for %q = %q, want %q", pkg, got, want)
 		}
 	}
@@ -81,40 +81,76 @@ func TestNewLocation(t *testing.T) {
 		wantStartColumn *int
 		wantEndColumn   *int
 	}{
-		{"basic_region", region{line: 10, startColumn: 5, endColumn: 20, hash: "dummy"}, new(10), new(5), new(20)},
-		{"line_1", region{line: 1, startColumn: 1, endColumn: 10, hash: "dummy"}, new(1), new(1), new(10)},
-		{"zero_values", region{line: 0, startColumn: 0, endColumn: 0, hash: "dummy"}, new(0), new(0), new(0)},
+		{
+			"basic_region",
+			region{startLine: 10, endLine: 10, startColumn: 5, endColumn: 20, hash: "dummy"},
+			new(10),
+			new(5),
+			new(20),
+		},
+		{
+			"line_1",
+			region{startLine: 1, endLine: 1, startColumn: 1, endColumn: 10, hash: "dummy"},
+			new(1),
+			new(1),
+			new(10),
+		},
+		{
+			"zero_values",
+			region{startLine: 0, endLine: 0, startColumn: 0, endColumn: 0, hash: "dummy"},
+			new(0),
+			new(0),
+			new(0),
+		},
 		{
 			"large_line_number",
-			region{line: 9999, startColumn: 3, endColumn: 50, hash: "dummy"},
+			region{startLine: 9999, endLine: 9999, startColumn: 3, endColumn: 50, hash: "dummy"},
 			new(9999),
 			new(3),
 			new(50),
 		},
 		{
 			"start_equals_end_column",
-			region{line: 5, startColumn: 7, endColumn: 7, hash: "dummy"},
+			region{startLine: 5, endLine: 5, startColumn: 7, endColumn: 7, hash: "dummy"},
 			new(5),
 			new(7),
 			new(7),
 		},
 		{
 			"end_column_less_than_start",
-			region{line: 2, startColumn: 15, endColumn: 3, hash: "dummy"},
+			region{startLine: 2, endLine: 2, startColumn: 15, endColumn: 3, hash: "dummy"},
 			new(2),
 			new(15),
 			new(3),
 		},
-		{"single_char_region", region{line: 3, startColumn: 1, endColumn: 2, hash: "dummy"}, new(3), new(1), new(2)},
-		{"line_100", region{line: 100, startColumn: 10, endColumn: 40, hash: "dummy"}, new(100), new(10), new(40)},
+		{
+			"single_char_region",
+			region{startLine: 3, endLine: 3, startColumn: 1, endColumn: 2, hash: "dummy"},
+			new(3),
+			new(1),
+			new(2),
+		},
+		{
+			"line_100",
+			region{startLine: 100, endLine: 100, startColumn: 10, endColumn: 40, hash: "dummy"},
+			new(100),
+			new(10),
+			new(40),
+		},
 		{
 			"wide_column_range",
-			region{line: 50, startColumn: 1, endColumn: 1000, hash: "dummy"},
+			region{startLine: 50, endLine: 50, startColumn: 1, endColumn: 1000, hash: "dummy"},
 			new(50),
 			new(1),
 			new(1000),
 		},
-		{"all_ones", region{line: 1, startColumn: 1, endColumn: 1, hash: "dummy"}, new(1), new(1), new(1)},
+		{
+			"all_ones",
+			region{startLine: 1, endLine: 1, startColumn: 1, endColumn: 1, hash: "dummy"},
+			new(1),
+			new(1),
+			new(1),
+		},
 	}
 
 	for _, tt := range tests {
@@ -252,9 +288,9 @@ func TestAdvisoryFindings(t *testing.T) {
 
 			aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
 			regs := regions{
-				"vendor/pkg": {line: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
-				"a/b":        {line: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
-				"c/d":        {line: 20, startColumn: 3, endColumn: 25, hash: "hash-20:1"},
+				"vendor/pkg": {startLine: 5, endLine: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
+				"a/b":        {startLine: 10, endLine: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
+				"c/d":        {startLine: 20, endLine: 20, startColumn: 3, endColumn: 25, hash: "hash-20:1"},
 			}
 
 			rules, results, err := advisoryFindings(regs, aLoc, tt.advisories...)
@@ -277,12 +313,12 @@ func TestAdvisoryFindings(t *testing.T) {
 	}
 }
 
-func TestAdvisoryFindingsRuleAndResultContent(t *testing.T) {
+func TestAdvisoryFindings_ruleAndResultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
 	regs := regions{
-		"vendor/pkg": {line: 5, startColumn: 1, endColumn: 20, hash: "linehash:1"},
+		"vendor/pkg": {startLine: 5, endLine: 5, startColumn: 1, endColumn: 20, hash: "linehash:1"},
 	}
 
 	adv := advisory{
@@ -397,9 +433,9 @@ func TestAbandonedFindings(t *testing.T) {
 
 			aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
 			regs := regions{
-				"vendor/old":  {line: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
-				"another/pkg": {line: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
-				"third/pkg":   {line: 20, startColumn: 3, endColumn: 25, hash: "hash-20:1"},
+				"vendor/old":  {startLine: 5, endLine: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
+				"another/pkg": {startLine: 10, endLine: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
+				"third/pkg":   {startLine: 20, endLine: 20, startColumn: 3, endColumn: 25, hash: "hash-20:1"},
 			}
 
 			rule, results, err := abandonedFindings(regs, aLoc, tt.abandonments)
@@ -425,12 +461,12 @@ func TestAbandonedFindings(t *testing.T) {
 	}
 }
 
-func TestAbandonedFindingsResultContent(t *testing.T) {
+func TestAbandonedFindings_resultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
 	regs := regions{
-		"vendor/old": {line: 5, startColumn: 1, endColumn: 20, hash: "linehash:1"},
+		"vendor/old": {startLine: 5, endLine: 5, startColumn: 1, endColumn: 20, hash: "linehash:1"},
 	}
 
 	ab := abandonment{packageName: "vendor/old", replacement: "vendor/new"}
@@ -566,9 +602,9 @@ func TestBuild(t *testing.T) {
 
 			aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
 			regs := regions{
-				"vendor/pkg": {line: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
-				"a/b":        {line: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
-				"vendor/old": {line: 15, startColumn: 3, endColumn: 25, hash: "hash-15:1"},
+				"vendor/pkg": {startLine: 5, endLine: 5, startColumn: 1, endColumn: 20, hash: "hash-5:1"},
+				"a/b":        {startLine: 10, endLine: 10, startColumn: 2, endColumn: 15, hash: "hash-10:1"},
+				"vendor/old": {startLine: 15, endLine: 15, startColumn: 3, endColumn: 25, hash: "hash-15:1"},
 			}
 
 			rules, results, err := build(tt.aud, regs, aLoc)
@@ -698,7 +734,7 @@ func TestNewReport(t *testing.T) {
 	}
 }
 
-func TestNewReport_Structure(t *testing.T) {
+func TestNewReport_structure(t *testing.T) {
 	t.Parallel()
 
 	auditJSON := `{"advisories":[],"abandoned":[]}`
@@ -722,5 +758,50 @@ func TestNewReport_Structure(t *testing.T) {
 	run := report.Runs[0]
 	if run.Tool.Driver.Name == nil || *run.Tool.Driver.Name != "composer" {
 		t.Errorf("NewReport() tool name = %v, want composer", run.Tool.Driver.Name)
+	}
+}
+
+func TestNewReport_sharedLine(t *testing.T) {
+	t.Parallel()
+	auditJSON := `{"advisories":[],"abandoned":{"a/b":null,"c/d":null}}`
+	lock := `{"packages":[{"note":"😀","name":"a/b"},{"n\u0061me": "c\/d"}]}`
+	report, err := NewReport(strings.NewReader(auditJSON), strings.NewReader(lock), "/root", "composer.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := report.Runs[0].Results
+	if len(results) != 2 {
+		t.Fatalf("got %d results, want 2", len(results))
+	}
+	columns := make(map[int]int)
+	for _, result := range results {
+		reg := result.Locations[0].PhysicalLocation.Region
+		columns[*reg.StartColumn] = *reg.EndColumn
+	}
+	if diff := cmp.Diff(map[int]int{27: 39, 42: 61}, columns); diff != "" {
+		t.Errorf("columns (-want +got):\n%s", diff)
+	}
+	const key = "primaryLocationLineHash"
+	if hash := results[0].PartialFingerprints[key]; hash == "" || hash != results[1].PartialFingerprints[key] {
+		t.Error("expected both results to share a nonempty line fingerprint")
+	}
+}
+
+func TestNewReport_multilineField(t *testing.T) {
+	t.Parallel()
+	auditJSON := `{"advisories":[],"abandoned":{"a/b":null}}`
+	lock := "{\"packages\":[{\r\n  \"name\":\r\n    \"a/b\",\"version\":\"1\"}]}"
+	report, err := NewReport(strings.NewReader(auditJSON), strings.NewReader(lock), "/root", "composer.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := report.Runs[0].Results[0]
+	reg := result.Locations[0].PhysicalLocation.Region
+	got := [4]int{*reg.StartLine, *reg.StartColumn, *reg.EndLine, *reg.EndColumn}
+	if want := [4]int{2, 3, 3, 10}; got != want {
+		t.Errorf("region = %v, want %v", got, want)
+	}
+	if result.PartialFingerprints["primaryLocationLineHash"] != primaryLocationLineHashesByLine([]byte(lock))[2] {
+		t.Error("expected the fingerprint of the key line")
 	}
 }

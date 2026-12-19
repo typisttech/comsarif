@@ -1,0 +1,17 @@
+# Composer 2.11.4 with config.policy set to false.
+exec comsarif --audit audit.json --lock composer.lock
+! stderr .
+findings
+! stdout .
+
+-- audit.json --
+{
+    "abandoned": [],
+    "filter": [],
+    "cooldown": []
+}
+
+-- composer.lock --
+{
+    "packages": [{"name": "vendor/old", "abandoned": true}]
+}

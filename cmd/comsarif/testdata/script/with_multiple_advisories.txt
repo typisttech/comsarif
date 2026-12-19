@@ -1,38 +1,14 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
   "advisories": {
-    "vendor/pkg-a": [
-      {
-        "advisoryId": "ADV-001",
-        "packageName": "vendor/pkg-a",
-        "affectedVersions": ">=1.0.0,<2.0.0",
-        "title": "Remote Code Execution",
-        "cve": "CVE-2024-00001",
-        "link": "https://example.com/adv-001",
-        "reportedAt": "2024-01-01",
-        "severity": "critical",
-        "sources": [{"name": "FriendsOfPHP", "remoteId": "FoP/ADV-001"}]
-      }
-    ],
-    "vendor/pkg-b": [
-      {
-        "advisoryId": "ADV-002",
-        "packageName": "vendor/pkg-b",
-        "affectedVersions": ">=1.0.0,<1.5.0",
-        "title": "XSS vulnerability",
-        "cve": "CVE-2024-00002",
-        "link": "https://example.com/adv-002",
-        "reportedAt": "2024-02-01",
-        "severity": "medium",
-        "sources": [{"name": "FriendsOfPHP", "remoteId": "FoP/ADV-002"}]
-      }
-    ]
-  },
-  "abandoned": []
+    "vendor/pkg-b": [{"advisoryId": "ADV-002", "packageName": "vendor/pkg-b", "affectedVersions": "<1.5"}],
+    "vendor/pkg-a": [{"advisoryId": "ADV-001", "packageName": "vendor/pkg-a", "affectedVersions": "<2.0"}]
+  }
 }
 
 -- composer.lock --
@@ -43,3 +19,7 @@ stdout .
   ],
   "packages-dev": []
 }
+
+-- findings.golden --
+advisory/vendor/pkg-a/ADV-001 composer.lock:3:6-3:28 2a4f4d30178cd9cf:1
+advisory/vendor/pkg-b/ADV-002 composer.lock:4:6-4:28 6007e2018606cfd5:1

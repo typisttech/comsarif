@@ -1,6 +1,7 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
@@ -9,13 +10,7 @@ stdout .
       {
         "advisoryId": "ADV-001",
         "packageName": "vendor/dev-pkg",
-        "affectedVersions": ">=1.0.0,<2.0.0",
-        "title": "Security issue in dev dependency",
-        "cve": "CVE-2024-00001",
-        "link": "https://example.com/adv-001",
-        "reportedAt": "2024-01-01",
-        "severity": "low",
-        "sources": [{"name": "FriendsOfPHP", "remoteId": "FoP/ADV-001"}]
+        "affectedVersions": ">=1.0.0,<2.0.0"
       }
     ]
   },
@@ -27,3 +22,6 @@ stdout .
   "packages": [],
   "packages-dev": [{"name": "vendor/dev-pkg"}]
 }
+
+-- findings.golden --
+advisory/vendor/dev-pkg/ADV-001 composer.lock:3:21-3:45 5ffea92c3ca6e419:1

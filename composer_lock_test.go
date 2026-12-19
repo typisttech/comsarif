@@ -1,7 +1,6 @@
 package comsarif
 
 import (
-	"encoding/json/jsontext"
 	"maps"
 	"slices"
 	"strings"
@@ -11,153 +10,8 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
 
-func newDecoder(s string) *jsontext.Decoder {
-	return jsontext.NewDecoder(strings.NewReader(s))
-}
-
-func TestExpectDelim(t *testing.T) {
+func TestParseRegions(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-		want    jsontext.Kind
-	}{
-		{"open_brace", `{}`, jsontext.KindBeginObject},
-		{"open_bracket", `[]`, jsontext.KindBeginArray},
-		{"close_brace_after_open", `{}`, jsontext.KindBeginObject},
-		{"close_bracket_after_open", `[]`, jsontext.KindBeginArray},
-		{"nested_open_brace", `{  }`, jsontext.KindBeginObject},
-		{"open_brace_with_content", `{"key":"val"}`, jsontext.KindBeginObject},
-		{"open_bracket_with_content", `[1,2,3]`, jsontext.KindBeginArray},
-		{"close_bracket_delim", `[]`, jsontext.KindBeginArray},
-		{"close_brace_delim", `{}`, jsontext.KindBeginObject},
-		{"whitespace_before_brace", `   {  }`, jsontext.KindBeginObject},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dec := newDecoder(tt.content)
-			if err := expectDelim(dec, tt.want); err != nil {
-				t.Fatalf("expectDelim() unexpected error: %v", err)
-			}
-		})
-	}
-}
-
-func TestExpectDelim_Errors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-		want    jsontext.Kind
-	}{
-		{"empty_input", ``, jsontext.KindBeginObject},
-		{"string_instead_of_delim", `"hello"`, jsontext.KindBeginObject},
-		{"number_instead_of_delim", `42`, jsontext.KindBeginObject},
-		{"bool_instead_of_delim", `true`, jsontext.KindBeginObject},
-		{"null_instead_of_delim", `null`, jsontext.KindBeginObject},
-		{"wrong_delim_brace_vs_bracket", `[`, jsontext.KindBeginObject},
-		{"wrong_delim_bracket_vs_brace", `{`, jsontext.KindBeginArray},
-		{"close_instead_of_open", `}`, jsontext.KindBeginObject},
-		{"close_bracket_instead_of_open_brace", `]`, jsontext.KindBeginObject},
-		{"float_instead_of_delim", `3.14`, jsontext.KindBeginObject},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dec := newDecoder(tt.content)
-			if err := expectDelim(dec, tt.want); err == nil {
-				t.Fatal("expectDelim() unexpected success")
-			}
-		})
-	}
-}
-
-func TestNextJSONString(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-		want    string
-	}{
-		{"simple_string", `"hello"`, "hello"},
-		{"empty_string", `""`, ""},
-		{"unicode_string", `"vendor/foo"`, "vendor/foo"},
-		{"string_with_spaces", `"hello world"`, "hello world"},
-		{"string_with_slash", `"foo/bar"`, "foo/bar"},
-		{"string_with_escape", `"foo\"bar"`, `foo"bar`},
-		{"number_like_string", `"42"`, "42"},
-		{"string_with_unicode_escape", `"café"`, "café"},
-		{"string_with_newline_escape", `"line1\nline2"`, "line1\nline2"},
-		{"string_with_tab_escape", `"col1\tcol2"`, "col1\tcol2"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dec := newDecoder(tt.content)
-			got, err := nextJSONString(dec)
-			if err != nil {
-				t.Fatalf("nextJSONString() unexpected error: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("nextJSONString() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestNextJSONString_Errors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-	}{
-		{"empty_input", ``},
-		{"number_token", `42`},
-		{"bool_token", `true`},
-		{"null_token", `null`},
-		{"array_delim", `[`},
-		{"object_delim", `{`},
-		{"invalid_json", `@#$`},
-		{"false_token", `false`},
-		{"negative_number", `-1`},
-		{"float_token", `3.14`},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dec := newDecoder(tt.content)
-			_, err := nextJSONString(dec)
-			if err == nil {
-				t.Fatal("nextJSONString() unexpected success")
-			}
-		})
-	}
-}
-
-func TestLocatePackageRegion(t *testing.T) {
-	t.Parallel()
-
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
-		data := []byte(objJSON)
-		var newlines []int
-		for i, b := range data {
-			if b == '\n' {
-				newlines = append(newlines, i)
-			}
-		}
-		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
-		_, _ = dec.ReadToken()
-		return dec, data, newlines
-	}
 
 	tests := []struct {
 		name    string
@@ -165,36 +19,41 @@ func TestLocatePackageRegion(t *testing.T) {
 		want    string
 		wantReg region
 	}{
-		{"name_only_field", `{"name":"vendor/pkg"}`, "vendor/pkg", region{line: 1, startColumn: 2, endColumn: 21}},
+		{
+			"name_only_field",
+			`{"name":"vendor/pkg"}`,
+			"vendor/pkg",
+			region{startLine: 2, endLine: 2, startColumn: 2, endColumn: 21},
+		},
 		{
 			"name_after_other_fields",
 			`{"version":"1.0","name":"vendor/pkg"}`,
 			"vendor/pkg",
-			region{line: 1, startColumn: 2, endColumn: 37},
+			region{startLine: 2, endLine: 2, startColumn: 18, endColumn: 37},
 		},
 		{
 			"name_before_other_fields",
 			`{"name":"vendor/pkg","version":"1.0","description":"foo"}`,
 			"vendor/pkg",
-			region{line: 1, startColumn: 2, endColumn: 57},
+			region{startLine: 2, endLine: 2, startColumn: 2, endColumn: 21},
 		},
 		{
 			"name_with_nested_object_before_it",
 			`{"extra":{"key":"val"},"name":"vendor/nested"}`,
 			"vendor/nested",
-			region{line: 1, startColumn: 2, endColumn: 46},
+			region{startLine: 2, endLine: 2, startColumn: 24, endColumn: 46},
 		},
 		{
 			"name_with_array_field",
 			`{"keywords":["a","b"],"name":"vendor/arr"}`,
 			"vendor/arr",
-			region{line: 1, startColumn: 2, endColumn: 42},
+			region{startLine: 2, endLine: 2, startColumn: 23, endColumn: 42},
 		},
 		{
 			"many_fields_before_name",
 			`{"a":"1","b":"2","c":"3","d":"4","name":"vendor/many"}`,
 			"vendor/many",
-			region{line: 1, startColumn: 2, endColumn: 54},
+			region{startLine: 2, endLine: 2, startColumn: 34, endColumn: 54},
 		},
 		{
 			"multiline_object_name_on_own_line",
@@ -203,191 +62,50 @@ func TestLocatePackageRegion(t *testing.T) {
 "name":"vendor/multi"
 }`,
 			"vendor/multi",
-			region{line: 3, startColumn: 1, endColumn: 22},
+			region{startLine: 4, endLine: 4, startColumn: 1, endColumn: 22},
 		},
 		{
 			"name_with_deeply_nested_field_before_it",
 			`{"require":{"php":"^8.0","ext-json":"*"},"name":"vendor/pkg2"}`,
 			"vendor/pkg2",
-			region{line: 1, startColumn: 2, endColumn: 62},
+			region{startLine: 2, endLine: 2, startColumn: 42, endColumn: 62},
 		},
 		{
 			"name_with_boolean_field_before_it",
 			`{"abandoned":false,"name":"vendor/pkg3"}`,
 			"vendor/pkg3",
-			region{line: 1, startColumn: 2, endColumn: 40},
+			region{startLine: 2, endLine: 2, startColumn: 20, endColumn: 40},
 		},
 		{
 			"name_with_null_field_before_it",
 			`{"homepage":null,"name":"vendor/pkg4"}`,
 			"vendor/pkg4",
-			region{line: 1, startColumn: 2, endColumn: 38},
+			region{startLine: 2, endLine: 2, startColumn: 18, endColumn: 38},
 		},
 		{
 			"nested_name_inside_extra_before",
 			`{"extra":{"foo":{"name":"psr/log"}},"name":"monolog/monolog"}`,
 			"monolog/monolog",
-			region{line: 1, startColumn: 2, endColumn: 61},
+			region{startLine: 2, endLine: 2, startColumn: 37, endColumn: 61},
 		},
 		{
 			"nested_name_inside_extra_after",
 			`{"name":"monolog/monolog","extra":{"foo":{"name":"psr/log"}}}`,
 			"monolog/monolog",
-			region{line: 1, startColumn: 2, endColumn: 59},
+			region{startLine: 2, endLine: 2, startColumn: 2, endColumn: 26},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dec, data, newlines := makeDecoderInObject(tt.json)
-			pkg, reg, err := locatePackageRegion(dec, data, newlines)
+			data := []byte("{\"packages-dev\":[{\"name\":\"dev/pkg\"}],\"packages\":[\n" + tt.json + "]}")
+			regs, err := parseRegions(data)
 			if err != nil {
-				t.Fatalf("locatePackageRegion() unexpected error: %v", err)
+				t.Fatal(err)
 			}
-			if pkg != tt.want {
-				t.Errorf("locatePackageRegion() = %q, want %q", pkg, tt.want)
-			}
-			if diff := cmp.Diff(tt.wantReg, reg, cmp.AllowUnexported(region{})); diff != "" {
-				t.Errorf("locatePackageRegion() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-func TestLocatePackageRegion_Errors(t *testing.T) {
-	t.Parallel()
-
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
-		data := []byte(objJSON)
-		var newlines []int
-		for i, b := range data {
-			if b == '\n' {
-				newlines = append(newlines, i)
-			}
-		}
-		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
-		_, _ = dec.ReadToken()
-		return dec, data, newlines
-	}
-
-	tests := []struct {
-		name string
-		json string
-	}{
-		{"missing_name_field", `{"version":"1.0","description":"foo"}`},
-		{"empty_name_value", `{"name":""}`},
-		{"name_value_is_number", `{"name":42}`},
-		{"name_value_is_null", `{"name":null}`},
-		{"name_value_is_bool", `{"name":true}`},
-		{"name_value_is_array", `{"name":["a"]}`},
-		{"name_value_is_object", `{"name":{"a":"b"}}`},
-		{"empty_object_no_fields", `{}`},
-		{"only_nested_object_no_name", `{"extra":{"a":"b"},"info":{"c":"d"}}`},
-		{"name_value_is_false", `{"name":false}`},
-		{"truncated_nested_object_value", `{"extra":{"a":`},
-		{"truncated_array_value", `{"keywords":["a",`},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dec, data, newlines := makeDecoderInObject(tt.json)
-			_, _, err := locatePackageRegion(dec, data, newlines)
-			if err == nil {
-				t.Fatal("locatePackageRegion() unexpected success")
-			}
-		})
-	}
-}
-
-func TestParsePackageArray(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name           string
-		content        string
-		wantRegionKeys []string
-	}{
-		{"empty_array", `[]`, nil},
-		{"single_package", `[{"name":"vendor/foo"}]`, []string{"vendor/foo"}},
-		{"two_packages", `[{"name":"vendor/foo"},{"name":"vendor/bar"}]`, []string{"vendor/foo", "vendor/bar"}},
-		{
-			"package_with_extra_fields",
-			`[{"version":"1.0","name":"vendor/pkg","description":"d"}]`,
-			[]string{"vendor/pkg"},
-		},
-		{"package_name_after_nested_object", `[{"extra":{"x":1},"name":"vendor/nested"}]`, []string{"vendor/nested"}},
-		{"three_packages", `[{"name":"a/b"},{"name":"c/d"},{"name":"e/f"}]`, []string{"a/b", "c/d", "e/f"}},
-		{"package_with_array_field_before_name", `[{"keywords":["x","y"],"name":"vendor/kw"}]`, []string{"vendor/kw"}},
-		{
-			"package_name_before_other_fields",
-			`[{"name":"vendor/first","version":"2.0","description":"d"}]`,
-			[]string{"vendor/first"},
-		},
-		{"package_with_boolean_field", `[{"abandoned":true,"name":"vendor/old"}]`, []string{"vendor/old"}},
-		{"package_with_null_field", `[{"homepage":null,"name":"vendor/nohome"}]`, []string{"vendor/nohome"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			data := []byte(tt.content)
-			var newlines []int
-			for i, b := range data {
-				if b == '\n' {
-					newlines = append(newlines, i)
-				}
-			}
-			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
-			regs := make(regions)
-			if err := parsePackageArray(dec, data, newlines, regs); err != nil {
-				t.Fatalf("parsePackageArray() unexpected error: %v", err)
-			}
-			opts := cmp.Options{
-				cmpopts.SortSlices(func(a, b string) bool { return a < b }),
-				cmpopts.EquateEmpty(),
-			}
-			if diff := cmp.Diff(tt.wantRegionKeys, slices.Sorted(maps.Keys(regs)), opts); diff != "" {
-				t.Errorf("parsePackageArray() keys mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-func TestParsePackageArray_Errors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		content string
-	}{
-		{"not_an_array", `{}`},
-		{"duplicate_package", `[{"name":"vendor/foo"},{"name":"vendor/foo"}]`},
-		{"package_missing_name", `[{"version":"1.0"}]`},
-		{"package_with_empty_name", `[{"name":""}]`},
-		{"truncated_array", `[{"name":"vendor/foo"`},
-		{"malformed_JSON", `[{bad}]`},
-		{"name_is_number", `[{"name":42}]`},
-		{"name_is_null", `[{"name":null}]`},
-		{"name_is_bool", `[{"name":false}]`},
-		{"name_is_object", `[{"name":{"a":"b"}}]`},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			data := []byte(tt.content)
-			var newlines []int
-			for i, b := range data {
-				if b == '\n' {
-					newlines = append(newlines, i)
-				}
-			}
-			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
-			regs := make(regions)
-			if err := parsePackageArray(dec, data, newlines, regs); err == nil {
-				t.Fatal("parsePackageArray() unexpected success")
+			if diff := cmp.Diff(tt.wantReg, regs[tt.want], cmp.AllowUnexported(region{})); diff != "" {
+				t.Errorf("region mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -411,7 +129,7 @@ func TestNewRegions(t *testing.T) {
 }
 `,
 			"vendor/foo",
-			region{line: 3, startColumn: 10, endColumn: 30, hash: "983435fd84409b6b:1"},
+			region{startLine: 3, endLine: 3, startColumn: 10, endColumn: 30, hash: "983435fd84409b6b:1"},
 		},
 		{
 			"nested_name_in_packages_before",
@@ -422,7 +140,7 @@ func TestNewRegions(t *testing.T) {
     ]
 }`,
 			"psr/log",
-			region{line: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
+			region{startLine: 4, endLine: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
 		},
 		{
 			"nested_name_in_packages_after",
@@ -433,7 +151,7 @@ func TestNewRegions(t *testing.T) {
     ]
 }`,
 			"psr/log",
-			region{line: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
+			region{startLine: 3, endLine: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
 		},
 		{
 			"nested_name_in_packages_dev_before",
@@ -444,7 +162,7 @@ func TestNewRegions(t *testing.T) {
     ]
 }`,
 			"psr/log",
-			region{line: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
+			region{startLine: 4, endLine: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
 		},
 		{
 			"nested_name_in_packages_dev_after",
@@ -455,7 +173,7 @@ func TestNewRegions(t *testing.T) {
     ]
 }`,
 			"psr/log",
-			region{line: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
+			region{startLine: 3, endLine: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
 		},
 	}
 
@@ -477,7 +195,7 @@ func TestNewRegions(t *testing.T) {
 	}
 }
 
-func TestNewRegions_Keys(t *testing.T) {
+func TestNewRegions_keys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -485,7 +203,10 @@ func TestNewRegions_Keys(t *testing.T) {
 		json     string
 		wantKeys []string
 	}{
-		{"empty_object", `{}`, nil},
+		{"null_list", `{"packages":null}`, nil},
+		{"null_dev_list", `{"packages-dev":null}`, nil},
+		{"null_list_with_dev", `{"packages":null,"packages-dev":[{"name":"vendor/dev"}]}`, []string{"vendor/dev"}},
+		{"empty_dev_array", "{\"packages-dev\":[]} \r\n", nil},
 		{"empty_packages_array", `{"packages":[]}`, nil},
 		{"single_package_in_packages", `{"packages":[{"name":"vendor/foo"}]}`, []string{"vendor/foo"}},
 		{
@@ -547,18 +268,54 @@ func TestNewRegions_Keys(t *testing.T) {
 	}
 }
 
-func TestNewRegions_Errors(t *testing.T) {
+func TestParseRegions_stopsAtFirstInvalidPackage(t *testing.T) {
+	t.Parallel()
+
+	// A later type error must not mask the first invalid package.
+	for _, tt := range []struct {
+		name string
+		lock string
+		want string
+	}{
+		{"missing", `{"packages":[{"name":"a/b"},{},42]}`, "missing or empty package name"},
+		{"empty", `{"packages-dev":[{"name":""},42]}`, "missing or empty package name"},
+		{"duplicate", `{"packages":[{"name":"a/b"}],"packages-dev":[{"name":"a/b"},42]}`, `duplicate package "a/b"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parseRegions([]byte(tt.lock))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("parseRegions() error = %v, want error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestNewRegions_errors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		json string
 	}{
+		{"not_an_array", `{"packages":{}}`},
+		{"null_package", `{"packages":[null]}`},
+		{"null_name", `{"packages":[{"name":null}]}`},
+		{"boolean_name", `{"packages":[{"name":true}]}`},
+		{"object_name", `{"packages":[{"name":{}}]}`},
+		{"array_name", `{"packages":[{"name":[]}]}`},
+		{"nested_name_only", `{"packages":[{"extra":{"name":"a/b"}}]}`},
+		{"duplicate_name_field", `{"packages":[{"name":"a/b","name":"c/d"}]}`},
 		{"empty_input", ``},
+		{"empty_object", `{}`},
+		{"unrelated_object", `{"advisories":[]}`},
+		{"second_document", `{"packages":[]}{}`},
+		{"trailing_data", `{"packages":[]}garbage`},
 		{"not_an_object_array", `[]`},
 		{"not_an_object_string", `"hello"`},
 		{"malformed_JSON", `{bad}`},
 		{"truncated_object", `{"packages":[`},
+		{"unterminated_packages_string", `{"packages":"unterminated`},
 		{
 			"duplicate_package_across_arrays",
 			`{"packages":[{"name":"vendor/foo"}],"packages-dev":[{"name":"vendor/foo"}]}`,

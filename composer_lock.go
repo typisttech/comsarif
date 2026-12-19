@@ -3,16 +3,19 @@ package comsarif
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"sort"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type regions map[string]region
 
 type region struct {
-	line        int
+	startLine   int
+	endLine     int
 	startColumn int
 	endColumn   int
 	hash        string
@@ -31,9 +34,9 @@ func newRegions(r io.Reader) (regions, error) {
 
 	lineHashes := primaryLocationLineHashesByLine(data)
 	for pkg, reg := range regs {
-		hash, ok := lineHashes[reg.line]
+		hash, ok := lineHashes[reg.startLine]
 		if !ok {
-			return nil, fmt.Errorf("hash composer.lock line %d for package %q", reg.line, pkg)
+			return nil, fmt.Errorf("hash composer.lock line %d for package %q", reg.startLine, pkg)
 		}
 
 		reg.hash = hash
@@ -43,152 +46,113 @@ func newRegions(r io.Reader) (regions, error) {
 	return regs, nil
 }
 
+// lockedPackage requires only a non-empty name string. Names are compared
+// verbatim and must be unique across packages and packages-dev.
+type lockedPackage struct {
+	Name packageName `json:"name"`
+}
+
+type packageName struct {
+	value  string
+	region region
+}
+
+type packageList struct {
+	regs    regions
+	present bool
+}
+
+func (list *packageList) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	list.present = true
+	if tok.Kind() == jsontext.KindNull {
+		return nil
+	}
+	if tok.Kind() != jsontext.KindBeginArray {
+		return errors.New("expected a package array")
+	}
+
+	var pkg lockedPackage
+	for dec.PeekKind() != jsontext.KindEndArray {
+		pkg = lockedPackage{}
+		if err = json.UnmarshalDecode(dec, &pkg); err != nil {
+			return err
+		}
+		name := pkg.Name.value
+		if name == "" {
+			return errors.New("missing or empty package name")
+		}
+		if _, ok := list.regs[name]; ok {
+			return fmt.Errorf("duplicate package %q", name)
+		}
+		list.regs[name] = pkg.Name.region
+	}
+	_, err = dec.ReadToken()
+	return err
+}
+
+// parseRegions requires at least one of packages or packages-dev in
+// composer.lock. Each must be an array of package objects or null,
+// which counts as a present but empty list.
 func parseRegions(data []byte) (regions, error) {
-	// TODO: Find a way to read it in chunks instead of io.ReadAll
-	lineBreaks := make([]int, 0, bytes.Count(data, []byte("\n")))
-	for i, b := range data {
-		if b == '\n' {
-			lineBreaks = append(lineBreaks, i)
-		}
+	var lock struct {
+		Packages packageList `json:"packages"`
+		Dev      packageList `json:"packages-dev"`
 	}
-
-	decoder := jsontext.NewDecoder(bytes.NewReader(data))
-	if err := expectDelim(decoder, '{'); err != nil {
-		return nil, fmt.Errorf("parse composer.lock: %v", err)
-	}
-
 	regs := make(regions)
-	for decoder.PeekKind() != jsontext.KindEndObject {
-		key, err := nextJSONString(decoder)
-		if err != nil {
-			return nil, fmt.Errorf("parse composer.lock: parse top level object key: %v", err)
-		}
-
-		switch key {
-		case "packages", "packages-dev":
-			if err = parsePackageArray(decoder, data, lineBreaks, regs); err != nil {
-				return nil, fmt.Errorf("parse composer.lock: parse top level %s array: %v", key, err)
-			}
-		default:
-			if err = decoder.SkipValue(); err != nil {
-				return nil, fmt.Errorf("parse composer.lock: %v", err)
-			}
-		}
+	lock.Packages.regs = regs
+	lock.Dev.regs = regs
+	pos := lockPosition{data: data, line: 1, column: 1}
+	names := json.UnmarshalFromFunc(pos.readName)
+	if err := json.Unmarshal(data, &lock, json.WithUnmarshalers(names)); err != nil {
+		return nil, fmt.Errorf("parse composer.lock: %w", err)
 	}
-
-	if err := expectDelim(decoder, '}'); err != nil {
-		return nil, fmt.Errorf("parse composer.lock: %v", err)
+	if !lock.Packages.present && !lock.Dev.present {
+		return nil, errors.New("parse composer.lock: missing packages or packages-dev")
 	}
-
 	return regs, nil
 }
 
-func parsePackageArray(decoder *jsontext.Decoder, data []byte, newlines []int, regions regions) error {
-	if err := expectDelim(decoder, '['); err != nil {
+func (p *lockPosition) readName(dec *jsontext.Decoder, name *packageName) error {
+	// The decoder is just past the closing quote of "name". Its spelling
+	// may use Unicode escapes, so find the opening quote in the source.
+	start := bytes.LastIndexByte(p.data[:dec.InputOffset()-1], '"')
+	if err := json.UnmarshalDecode(dec, &name.value); err != nil {
 		return err
 	}
-
-	for decoder.PeekKind() != jsontext.KindEndArray {
-		if err := expectDelim(decoder, '{'); err != nil {
-			return err
-		}
-
-		pkg, reg, err := locatePackageRegion(decoder, data, newlines)
-		if err != nil {
-			return err
-		}
-
-		if _, ok := regions[pkg]; ok {
-			return fmt.Errorf("duplicate package %q", pkg)
-		}
-		regions[pkg] = reg
-
-		if err := expectDelim(decoder, '}'); err != nil {
-			return err
-		}
-	}
-
-	return expectDelim(decoder, ']')
-}
-
-func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int) (string, region, error) {
-	var name string
-	var offset int64
-
-	for decoder.PeekKind() != jsontext.KindEndObject {
-		key, err := nextJSONString(decoder)
-		if err != nil {
-			return "", region{}, fmt.Errorf("parse package field key: %v", err)
-		}
-
-		if key != "name" {
-			if err = decoder.SkipValue(); err != nil {
-				return "", region{}, err
-			}
-			continue
-		}
-
-		offset = decoder.InputOffset()
-		val, err := nextJSONString(decoder)
-		if err != nil {
-			return "", region{}, fmt.Errorf("parse package name value: %v", err)
-		}
-		if val == "" {
-			return "", region{}, errors.New("parse package name value: expected non-empty string")
-		}
-		name = val
-	}
-
-	if name == "" {
-		return "", region{}, errors.New("package object missing name")
-	}
-
-	line := sort.SearchInts(newlines, int(offset)) + 1
-
-	start := 0
-	if line > 1 {
-		start = newlines[line-2] + 1
-	}
-	end := len(data)
-	if line > 1 && line-1 < len(newlines) {
-		end = newlines[line-1]
-	}
-
-	lineData := data[start:end]
-	startColumn := bytes.IndexByte(lineData, '"') + 1
-	endColumn := bytes.LastIndexByte(lineData, '"') + 2
-
-	r := region{
-		line:        line,
-		startColumn: startColumn,
-		endColumn:   endColumn,
-	}
-
-	return name, r, nil
-}
-
-func expectDelim(decoder *jsontext.Decoder, want jsontext.Kind) error {
-	tok, err := decoder.ReadToken()
-	if err != nil {
-		return err
-	}
-
-	if tok.Kind() != want {
-		return fmt.Errorf("expected %q, got %v", want, tok)
-	}
-
+	name.region.startLine, name.region.startColumn = p.advance(start)
+	name.region.endLine, name.region.endColumn = p.advance(int(dec.InputOffset()))
 	return nil
 }
 
-func nextJSONString(decoder *jsontext.Decoder) (string, error) {
-	tok, err := decoder.ReadToken()
-	if err != nil {
-		return "", err
-	}
+// lockPosition visits each byte at most once, even for single-line lock files.
+type lockPosition struct {
+	data   []byte
+	offset int
+	line   int
+	column int
+}
 
-	if tok.Kind() != jsontext.KindString {
-		return "", fmt.Errorf("expected JSON string literals, got %v", tok)
+// advance converts increasing offsets to one-based UTF-16 positions.
+func (p *lockPosition) advance(to int) (int, int) {
+	for p.offset < to {
+		r, size := utf8.DecodeRune(p.data[p.offset:])
+		switch r {
+		case '\r':
+			p.line++
+			p.column = 1
+		case '\n':
+			if p.offset == 0 || p.data[p.offset-1] != '\r' {
+				p.line++
+			}
+			p.column = 1
+		default:
+			p.column += utf16.RuneLen(r)
+		}
+		p.offset += size
 	}
-
-	return tok.String(), nil
+	return p.line, p.column
 }

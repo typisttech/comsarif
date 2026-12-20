@@ -32,5 +32,5 @@ cmp stdout findings.golden
 }
 
 -- findings.golden --
-advisory/vendor/pkg-a/ADV-002 composer.lock:4:7-4:29 840b0fbb036f5ed3:1
 advisory/vendor/pkg-a/ADV-001 composer.lock:4:7-4:29 840b0fbb036f5ed3:1
+advisory/vendor/pkg-a/ADV-002 composer.lock:4:7-4:29 840b0fbb036f5ed3:1

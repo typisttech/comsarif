@@ -23,6 +23,13 @@ cmp stdout findings.golden
     ]
   },
   "advisories": {
+    "vendor/z": [
+      {
+        "advisoryId": "ADV-001",
+        "packageName": "vendor/z",
+        "affectedVersions": "*"
+      }
+    ],
     "vendor/b": [
       {
         "advisoryId": "ADV-002",
@@ -54,8 +61,9 @@ cmp stdout findings.golden
 }
 
 -- findings.golden --
-advisory/vendor/b/ADV-002 composer.lock:7:7-7:25 a8a87a73c66ada41:1
-advisory/vendor/b/ADV-001 composer.lock:7:7-7:25 a8a87a73c66ada41:1
-advisory/vendor/a/ADV-002 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
-advisory/vendor/a/ADV-001 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
 abandoned composer.lock:4:7-4:25 c55c42a05dd7541d:1
+advisory/vendor/a/ADV-001 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
+advisory/vendor/a/ADV-002 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
+advisory/vendor/b/ADV-001 composer.lock:7:7-7:25 a8a87a73c66ada41:1
+advisory/vendor/b/ADV-002 composer.lock:7:7-7:25 a8a87a73c66ada41:1
+advisory/vendor/z/ADV-001 composer.lock:4:7-4:25 c55c42a05dd7541d:1

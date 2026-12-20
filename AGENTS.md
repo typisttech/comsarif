@@ -13,3 +13,8 @@ golangci-lint run
 # Fix linting issues
 golangci-lint run --fix
 ```
+
+## SARIF ordering
+
+Treat SARIF rule and result order as unspecified. For stable golden comparisons,
+sort complete finding lines in the `findings` test helper, preserving duplicates.

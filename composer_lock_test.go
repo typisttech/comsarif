@@ -477,7 +477,7 @@ func TestNewRegions(t *testing.T) {
 	}
 }
 
-func TestNewRegions_Keys(t *testing.T) {
+func TestNewRegions_keys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -547,7 +547,7 @@ func TestNewRegions_Keys(t *testing.T) {
 	}
 }
 
-func TestNewRegions_Errors(t *testing.T) {
+func TestNewRegions_errors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

@@ -104,7 +104,7 @@ func TestAdvisorySeverity_String(t *testing.T) {
 	}
 }
 
-func TestAdvisorySeverity_Score(t *testing.T) {
+func TestAdvisorySeverity_score(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -161,7 +161,7 @@ func TestAdvisorySource_String(t *testing.T) {
 	}
 }
 
-func TestAbandonment_Message(t *testing.T) {
+func TestAbandonment_message(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -264,7 +264,7 @@ func TestMarkdownRow(t *testing.T) {
 	}
 }
 
-func TestAdvisory_RuleID(t *testing.T) {
+func TestAdvisory_ruleID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -295,7 +295,7 @@ func TestAdvisory_RuleID(t *testing.T) {
 	}
 }
 
-func TestAdvisory_ExternalID(t *testing.T) {
+func TestAdvisory_externalID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -357,7 +357,7 @@ func TestAdvisory_ExternalID(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Description(t *testing.T) {
+func TestAdvisory_description(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -390,7 +390,7 @@ func TestAdvisory_Description(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Message(t *testing.T) {
+func TestAdvisory_message(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -447,7 +447,7 @@ func TestAdvisory_Message(t *testing.T) {
 	}
 }
 
-func TestAdvisory_Help(t *testing.T) {
+func TestAdvisory_help(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -637,7 +637,7 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 	}
 }
 
-func TestUnmarshalJSONObjectOrEmptyArray_Error(t *testing.T) {
+func TestUnmarshalJSONObjectOrEmptyArray_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -703,7 +703,7 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAdvisories_UnmarshalJSON_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -729,7 +729,7 @@ func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_Normalize(t *testing.T) {
+func TestRawAdvisories_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -859,7 +859,7 @@ func TestRawAdvisories_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_Normalize_Error(t *testing.T) {
+func TestRawAdvisories_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -898,7 +898,7 @@ func TestRawAdvisories_Normalize_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_Normalize_NilReceiver(t *testing.T) {
+func TestRawAdvisories_normalize_nilReceiver(t *testing.T) {
 	t.Parallel()
 	var ra *rawAdvisories
 	got, err := ra.normalize()
@@ -910,7 +910,7 @@ func TestRawAdvisories_Normalize_NilReceiver(t *testing.T) {
 	}
 }
 
-func TestRawAdvisory_Normalize(t *testing.T) {
+func TestRawAdvisory_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1034,7 +1034,7 @@ func TestRawAdvisory_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisory_Normalize_Error(t *testing.T) {
+func TestRawAdvisory_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1122,7 +1122,7 @@ func TestRawAdvisory_Normalize_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisorySource_Normalize(t *testing.T) {
+func TestRawAdvisorySource_normalize(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1171,7 +1171,7 @@ func TestRawAdvisorySource_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisorySource_Normalize_Error(t *testing.T) {
+func TestRawAdvisorySource_normalize_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1228,7 +1228,7 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAbandonments_UnmarshalJSON_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1254,7 +1254,7 @@ func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_Normalize(t *testing.T) {
+func TestRawAbandonments_normalize(t *testing.T) {
 	t.Parallel()
 
 	sortByPkg := cmpopts.SortSlices(func(a, b abandonment) bool {
@@ -1334,7 +1334,7 @@ func TestRawAbandonments_Normalize(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_Normalize_NilReceiver(t *testing.T) {
+func TestRawAbandonments_normalize_nilReceiver(t *testing.T) {
 	t.Parallel()
 	var ra *rawAbandonments
 	got := ra.normalize()
@@ -1451,7 +1451,7 @@ func TestNewAudit(t *testing.T) {
 	}
 }
 
-func TestNewAudit_Error(t *testing.T) {
+func TestNewAudit_error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

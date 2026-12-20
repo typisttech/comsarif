@@ -1,0 +1,38 @@
+mkdir runner
+cd runner
+
+# Normalize relative audit, root, and lock paths from the current directory.
+exec comsarif --audit '../project #1/./reports/../reports/audit%.json' --root '../project #1/./deps/..' --lock '../project #1/deps/../deps/composer.lock'
+! stderr .
+stdout '"uri":\s*"file://.*/project%20%231"'
+cp stdout relative.sarif
+findings
+cmp stdout ../findings.golden
+
+# Absolute arguments produce the same report.
+exec comsarif --audit $WORK'/project #1/reports/audit%.json' --root $WORK'/project #1' --lock $WORK'/project #1/deps/composer.lock'
+! stderr .
+cmp stdout relative.sarif
+findings
+cmp stdout ../findings.golden
+
+-- project #1/reports/audit%.json --
+{
+  "advisories": [],
+  "abandoned": {
+    "vendor/old-package": "vendor/new-package"
+  }
+}
+
+-- project #1/deps/composer.lock --
+{
+  "packages": [
+    {
+      "name": "vendor/old-package"
+    }
+  ],
+  "packages-dev": []
+}
+
+-- findings.golden --
+abandoned deps/composer.lock:4:7-4:35 2c5191bb6dd9d2e3:1

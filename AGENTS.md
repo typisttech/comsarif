@@ -16,9 +16,8 @@ golangci-lint run --fix
 
 ## SARIF ordering
 
-Keep SARIF rules and results deterministic. Process advisories, ignored advisories,
-then abandoned packages. Sort package keys within each section and preserve the
-order of advisories within each package.
+Treat SARIF rule and result order as unspecified. For stable golden comparisons,
+sort complete finding lines in the `findings` test helper, preserving duplicates.
 
 ## Input assumptions
 

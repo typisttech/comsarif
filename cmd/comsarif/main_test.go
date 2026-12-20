@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"testing"
 
+	"github.com/owenrumney/go-sarif/v3/pkg/report/v210/sarif"
 	"github.com/rogpeppe/go-internal/testscript"
 )
 
@@ -22,9 +24,91 @@ func TestScripts(t *testing.T) {
 	}
 
 	testscript.Run(t, testscript.Params{
+		Cmds: map[string]func(*testscript.TestScript, bool, []string){
+			"findings": findings,
+		},
 		Dir:                 "testdata/script",
 		UpdateScripts:       updateScripts,
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
 	})
+}
+
+// findings prints stable SARIF fields in report order for golden comparisons.
+func findings(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 0 {
+		ts.Fatalf("usage: findings")
+	}
+	report, err := sarif.FromString(ts.ReadFile("stdout"), sarif.WithStrictValidation())
+	ts.Check(err)
+
+	if len(report.Runs) != 1 {
+		ts.Fatalf("got %d runs, want 1", len(report.Runs))
+	}
+	if report.Runs[0] == nil {
+		ts.Fatalf("missing runs[0]")
+	}
+	if report.Runs[0].Results == nil {
+		ts.Fatalf("missing SARIF results array")
+	}
+
+	out := ts.Stdout()
+	for i, result := range report.Runs[0].Results {
+		if field := missingFindingField(result); field != "" {
+			ts.Fatalf("missing or invalid runs[0].results[%d]%s", i, field)
+		}
+
+		loc := result.Locations[0].PhysicalLocation
+		r := loc.Region
+		fmt.Fprintf(
+			out,
+			"%s %s:%d:%d-%d:%d %s\n",
+			*result.RuleID,
+			*loc.ArtifactLocation.URI,
+			*r.StartLine,
+			*r.StartColumn,
+			*r.EndLine,
+			*r.EndColumn,
+			result.PartialFingerprints["primaryLocationLineHash"],
+		)
+	}
+}
+
+func missingFindingField(result *sarif.Result) string {
+	switch {
+	case result == nil:
+		return " (null)"
+	case result.RuleID == nil || *result.RuleID == "":
+		return ".ruleId"
+	case len(result.Locations) != 1:
+		return ".locations (want exactly one)"
+	case result.Locations[0] == nil:
+		return ".locations[0]"
+	case result.PartialFingerprints["primaryLocationLineHash"] == "":
+		return ".partialFingerprints.primaryLocationLineHash"
+	}
+	return missingPhysicalField(result.Locations[0].PhysicalLocation)
+}
+
+func missingPhysicalField(loc *sarif.PhysicalLocation) string {
+	const phy = ".locations[0].physicalLocation"
+	switch {
+	case loc == nil:
+		return phy
+	case loc.ArtifactLocation == nil:
+		return phy + ".artifactLocation"
+	case loc.ArtifactLocation.URI == nil || *loc.ArtifactLocation.URI == "":
+		return phy + ".artifactLocation.uri"
+	case loc.Region == nil:
+		return phy + ".region"
+	case loc.Region.StartLine == nil:
+		return phy + ".region.startLine"
+	case loc.Region.StartColumn == nil:
+		return phy + ".region.startColumn"
+	case loc.Region.EndLine == nil:
+		return phy + ".region.endLine"
+	case loc.Region.EndColumn == nil:
+		return phy + ".region.endColumn"
+	}
+	return ""
 }

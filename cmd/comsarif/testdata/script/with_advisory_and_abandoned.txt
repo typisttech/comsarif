@@ -1,6 +1,7 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
@@ -9,26 +10,28 @@ stdout .
       {
         "advisoryId": "ADV-001",
         "packageName": "vendor/pkg-a",
-        "affectedVersions": ">=1.0.0,<2.0.0",
-        "title": "SQL Injection",
-        "cve": "CVE-2024-00001",
-        "link": "https://example.com/adv-001",
-        "reportedAt": "2024-01-01",
-        "severity": "high",
-        "sources": [{"name": "FriendsOfPHP", "remoteId": "FoP/ADV-001"}]
+        "affectedVersions": ">=1.0.0,<2.0.0"
       }
     ]
   },
   "abandoned": {
-    "vendor/old-package": "Use vendor/new-package instead"
+    "vendor/old-package": "vendor/new-package"
   }
 }
 
 -- composer.lock --
 {
   "packages": [
-    {"name": "vendor/pkg-a"},
-    {"name": "vendor/old-package"}
+    {
+      "name": "vendor/pkg-a"
+    },
+    {
+      "name": "vendor/old-package"
+    }
   ],
   "packages-dev": []
 }
+
+-- findings.golden --
+advisory/vendor/pkg-a/ADV-001 composer.lock:4:7-4:29 2756a42496e169dd:1
+abandoned composer.lock:7:7-7:35 2c5191bb6dd9d2e3:1

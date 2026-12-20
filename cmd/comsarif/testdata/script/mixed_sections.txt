@@ -1,0 +1,61 @@
+exec comsarif --audit audit.json --lock composer.lock
+! stderr .
+findings
+cmp stdout findings.golden
+
+-- audit.json --
+{
+  "abandoned": {
+    "vendor/z": null
+  },
+  "ignored-advisories": {
+    "vendor/a": [
+      {
+        "advisoryId": "ADV-002",
+        "packageName": "vendor/a",
+        "affectedVersions": "*"
+      },
+      {
+        "advisoryId": "ADV-001",
+        "packageName": "vendor/a",
+        "affectedVersions": "*"
+      }
+    ]
+  },
+  "advisories": {
+    "vendor/b": [
+      {
+        "advisoryId": "ADV-002",
+        "packageName": "vendor/b",
+        "affectedVersions": "*"
+      },
+      {
+        "advisoryId": "ADV-001",
+        "packageName": "vendor/b",
+        "affectedVersions": "*"
+      }
+    ]
+  }
+}
+
+-- composer.lock --
+{
+  "packages": [
+    {
+      "name": "vendor/z"
+    },
+    {
+      "name": "vendor/b"
+    },
+    {
+      "name": "vendor/a"
+    }
+  ]
+}
+
+-- findings.golden --
+advisory/vendor/b/ADV-002 composer.lock:7:7-7:25 a8a87a73c66ada41:1
+advisory/vendor/b/ADV-001 composer.lock:7:7-7:25 a8a87a73c66ada41:1
+advisory/vendor/a/ADV-002 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
+advisory/vendor/a/ADV-001 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
+abandoned composer.lock:4:7-4:25 c55c42a05dd7541d:1

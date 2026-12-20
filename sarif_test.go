@@ -45,7 +45,7 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-func TestNewRegionsHashes(t *testing.T) {
+func TestNewRegions_hashes(t *testing.T) {
 	t.Parallel()
 
 	composerLock := `{
@@ -277,7 +277,7 @@ func TestAdvisoryFindings(t *testing.T) {
 	}
 }
 
-func TestAdvisoryFindingsRuleAndResultContent(t *testing.T) {
+func TestAdvisoryFindings_ruleAndResultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
@@ -425,7 +425,7 @@ func TestAbandonedFindings(t *testing.T) {
 	}
 }
 
-func TestAbandonedFindingsResultContent(t *testing.T) {
+func TestAbandonedFindings_resultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
@@ -698,7 +698,7 @@ func TestNewReport(t *testing.T) {
 	}
 }
 
-func TestNewReport_Structure(t *testing.T) {
+func TestNewReport_structure(t *testing.T) {
 	t.Parallel()
 
 	auditJSON := `{"advisories":[],"abandoned":[]}`

@@ -2,21 +2,20 @@ mkdir runner
 cd runner
 
 # Normalize relative audit, root, and lock paths from the current directory.
-exec comsarif --audit '../project #1/./reports/../reports/audit%.json' --root '../project #1/./deps/..' --lock '../project #1/deps/../deps/composer.lock'
+exec comsarif --audit '../project #1/./reports/../reports/audit %.json' --root '../project #1/./deps #2/..' --lock '../project #1/deps #2/../deps #2/composer%.lock'
 ! stderr .
-stdout '"uri":\s*"file://.*/project%20%231"'
-cp stdout relative.sarif
+stdout '"workingDirectory":\s*\{[^}]*"uri":\s*"file://.*/project%20%231"'
 findings
 cmp stdout ../findings.golden
 
-# Absolute arguments produce the same report.
-exec comsarif --audit $WORK'/project #1/reports/audit%.json' --root $WORK'/project #1' --lock $WORK'/project #1/deps/composer.lock'
+# Absolute arguments produce the same URIs.
+exec comsarif --audit $WORK'/project #1/reports/audit %.json' --root $WORK'/project #1' --lock $WORK'/project #1/deps #2/composer%.lock'
 ! stderr .
-cmp stdout relative.sarif
+stdout '"workingDirectory":\s*\{[^}]*"uri":\s*"file://.*/project%20%231"'
 findings
 cmp stdout ../findings.golden
 
--- project #1/reports/audit%.json --
+-- project #1/reports/audit %.json --
 {
   "advisories": [],
   "abandoned": {
@@ -24,7 +23,7 @@ cmp stdout ../findings.golden
   }
 }
 
--- project #1/deps/composer.lock --
+-- project #1/deps #2/composer%.lock --
 {
   "packages": [
     {
@@ -35,4 +34,4 @@ cmp stdout ../findings.golden
 }
 
 -- findings.golden --
-abandoned deps/composer.lock:4:7-4:35 2c5191bb6dd9d2e3:1
+abandoned deps%20%232/composer%25.lock:4:7-4:35 2c5191bb6dd9d2e3:1

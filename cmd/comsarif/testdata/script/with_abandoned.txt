@@ -1,17 +1,25 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
   "advisories": [],
   "abandoned": {
-    "vendor/old-package": "Use vendor/new-package instead"
+    "vendor/old-package": "vendor/new-package"
   }
 }
 
 -- composer.lock --
 {
-  "packages": [{"name": "vendor/old-package"}],
+  "packages": [
+    {
+      "name": "vendor/old-package"
+    }
+  ],
   "packages-dev": []
 }
+
+-- findings.golden --
+abandoned composer.lock:4:7-4:35 2c5191bb6dd9d2e3:1

@@ -1,6 +1,7 @@
 exec comsarif --audit audit.json --lock composer.lock
-stdout .
 ! stderr .
+findings
+! stdout .
 
 -- audit.json --
 {

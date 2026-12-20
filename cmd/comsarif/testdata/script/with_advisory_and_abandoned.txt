@@ -33,5 +33,5 @@ cmp stdout findings.golden
 }
 
 -- findings.golden --
-advisory/vendor/pkg-a/ADV-001 composer.lock:4:7-4:29 2756a42496e169dd:1
 abandoned composer.lock:7:7-7:35 2c5191bb6dd9d2e3:1
+advisory/vendor/pkg-a/ADV-001 composer.lock:4:7-4:29 2756a42496e169dd:1

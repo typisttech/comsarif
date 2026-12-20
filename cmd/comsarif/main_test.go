@@ -34,7 +34,8 @@ func TestScripts(t *testing.T) {
 	})
 }
 
-// findings prints stable SARIF fields in report order for golden comparisons.
+// findings sorts complete SARIF finding lines for golden comparisons and
+// prints them, including duplicates.
 func findings(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 0 {
 		ts.Fatalf("usage: findings")
@@ -52,7 +53,7 @@ func findings(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("missing SARIF results array")
 	}
 
-	out := ts.Stdout()
+	lines := make([]string, 0, len(report.Runs[0].Results))
 	for i, result := range report.Runs[0].Results {
 		if field := missingFindingField(result); field != "" {
 			ts.Fatalf("missing or invalid runs[0].results[%d]%s", i, field)
@@ -60,9 +61,8 @@ func findings(ts *testscript.TestScript, neg bool, args []string) {
 
 		loc := result.Locations[0].PhysicalLocation
 		r := loc.Region
-		fmt.Fprintf(
-			out,
-			"%s %s:%d:%d-%d:%d %s\n",
+		lines = append(lines, fmt.Sprintf(
+			"%s %s:%d:%d-%d:%d %s",
 			*result.RuleID,
 			*loc.ArtifactLocation.URI,
 			*r.StartLine,
@@ -70,7 +70,13 @@ func findings(ts *testscript.TestScript, neg bool, args []string) {
 			*r.EndLine,
 			*r.EndColumn,
 			result.PartialFingerprints["primaryLocationLineHash"],
-		)
+		))
+	}
+
+	slices.Sort(lines)
+	out := ts.Stdout()
+	for _, line := range lines {
+		fmt.Fprintln(out, line)
 	}
 }
 

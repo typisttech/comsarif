@@ -1,20 +1,25 @@
-mkdir project
-mkdir 'project/deps #1'
-cp composer.lock 'project/deps #1/composer%.lock'
 exec comsarif --audit audit.json --root project --lock 'project/deps #1/composer%.lock'
-stdout '"uri":\s*"deps%20%231/composer%25\.lock"'
 ! stderr .
+findings
+cmp stdout findings.golden
 
 -- audit.json --
 {
   "advisories": [],
   "abandoned": {
-    "vendor/old-package": "Use vendor/new-package instead"
+    "vendor/old-package": "vendor/new-package"
   }
 }
 
--- composer.lock --
+-- project/deps #1/composer%.lock --
 {
-  "packages": [{"name": "vendor/old-package"}],
+  "packages": [
+    {
+      "name": "vendor/old-package"
+    }
+  ],
   "packages-dev": []
 }
+
+-- findings.golden --
+abandoned deps%20%231/composer%25.lock:4:7-4:35 2c5191bb6dd9d2e3:1

@@ -27,11 +27,11 @@ func run(args []string, stdout io.Writer) error {
 	}
 	rootPath, err := filepath.Abs(cfg.rootPath)
 	if err != nil {
-		return fmt.Errorf("normalize root path %q to absolute: %v", cfg.auditPath, err)
+		return fmt.Errorf("normalize root path %q to absolute: %v", cfg.rootPath, err)
 	}
 	lockPath, err := filepath.Abs(cfg.lockPath)
 	if err != nil {
-		return fmt.Errorf("normalize composer.lock path %q to absolute: %v", cfg.auditPath, err)
+		return fmt.Errorf("normalize composer.lock path %q to absolute: %v", cfg.lockPath, err)
 	}
 	lockRelPath, err := filepath.Rel(rootPath, lockPath)
 	if err != nil {
@@ -58,8 +58,9 @@ func run(args []string, stdout io.Writer) error {
 	defer lock.Close()
 
 	rootURI := (&url.URL{Scheme: "file", Path: rootPath}).String()
+	lockURI := (&url.URL{Path: filepath.ToSlash(lockRelPath)}).String()
 
-	report, err := comsarif.NewReport(audit, lock, rootURI, lockRelPath)
+	report, err := comsarif.NewReport(audit, lock, rootURI, lockURI)
 	if err != nil {
 		return err
 	}

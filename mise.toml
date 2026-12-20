@@ -1,2 +1,6 @@
 [tools]
 golangci-lint = { version = "2.16", lazy = true }
+
+[tasks.bench]
+description = "Run parser benchmarks with allocation statistics"
+run = "go test -run '^$' -bench . -benchmem ."

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // primaryLocationLineHashesByLine computes hashes with
@@ -13,8 +14,19 @@ import (
 func primaryLocationLineHashesByLine(data []byte) map[int]string {
 	h := newHasher()
 
-	for _, codeUnit := range utf16.Encode([]rune(string(data))) {
-		h.processCharacter(uint64(codeUnit))
+	// Feed UTF-16 code units without allocating a second copy of the file.
+	var units [2]uint16
+	for len(data) > 0 {
+		if data[0] < utf8.RuneSelf {
+			h.processCharacter(uint64(data[0]))
+			data = data[1:]
+			continue
+		}
+		r, size := utf8.DecodeRune(data)
+		for _, unit := range utf16.AppendRune(units[:0], r) {
+			h.processCharacter(uint64(unit))
+		}
+		data = data[size:]
 	}
 	h.processCharacter(lineHashEOF)
 

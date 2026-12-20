@@ -16,6 +16,7 @@ func TestPrimaryLocationLineHashesByLine(t *testing.T) {
 		content string
 		want    []string
 	}{
+		{"surrogate_pair", "😀", []string{"56e41eb4cc943584:1"}},
 		{"empty_file", "", []string{"c129715d7a2bc9a3:1"}},
 		{
 			"newline_variants_a",

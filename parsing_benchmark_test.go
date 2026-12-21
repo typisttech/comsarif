@@ -28,8 +28,8 @@ func BenchmarkParsing(b *testing.B) {
         "require": {"php": "^8.2"}
     }`, i)
 		}
-		audit.WriteString("}}")
-		lock.WriteString("]}")
+		audit.WriteString(`},"abandoned":[]}`)
+		lock.WriteString(`],"packages-dev":[]}`)
 		b.Run(fmt.Sprintf("audit/%d", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -52,7 +52,7 @@ func BenchmarkParsing(b *testing.B) {
 func BenchmarkMalformedLock(b *testing.B) {
 	for _, n := range []int{1, 1_000, 1_000_000} {
 		b.Run(fmt.Sprintf("missing_name/%d", n), func(b *testing.B) {
-			lock := `{"packages":[` + strings.Repeat("{},", n-1) + `{}]}`
+			lock := `{"packages":[` + strings.Repeat("{},", n-1) + `{}],"packages-dev":[]}`
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := newRegions(strings.NewReader(lock)); err == nil {

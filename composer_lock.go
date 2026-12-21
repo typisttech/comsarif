@@ -19,12 +19,20 @@ type region struct {
 }
 
 func newRegions(r io.Reader) (regions, error) {
+	// TODO: Find a way to read it in chunks instead of io.ReadAll
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, fmt.Errorf("read composer.lock JSON: %v", err)
 	}
 
-	regs, err := parseRegions(data)
+	lineBreaks := make([]int, 0, bytes.Count(data, []byte("\n")))
+	for i, b := range data {
+		if b == '\n' {
+			lineBreaks = append(lineBreaks, i)
+		}
+	}
+
+	regs, err := parseRegions(data, lineBreaks)
 	if err != nil {
 		return nil, err
 	}
@@ -43,35 +51,29 @@ func newRegions(r io.Reader) (regions, error) {
 	return regs, nil
 }
 
-func parseRegions(data []byte) (regions, error) {
-	// TODO: Find a way to read it in chunks instead of io.ReadAll
-	lineBreaks := make([]int, 0, bytes.Count(data, []byte("\n")))
-	for i, b := range data {
-		if b == '\n' {
-			lineBreaks = append(lineBreaks, i)
-		}
-	}
-
+func parseRegions(data []byte, lineBreaks []int) (regions, error) {
 	decoder := jsontext.NewDecoder(bytes.NewReader(data))
 	if err := expectDelim(decoder, '{'); err != nil {
 		return nil, fmt.Errorf("parse composer.lock: %v", err)
 	}
 
 	regs := make(regions)
+	seen := make(map[string]bool, 2)
 	for decoder.PeekKind() != jsontext.KindEndObject {
-		key, err := nextJSONString(decoder)
+		field, err := nextJSONString(decoder)
 		if err != nil {
 			return nil, fmt.Errorf("parse composer.lock: parse top level object key: %v", err)
 		}
 
-		switch key {
+		switch field {
 		case "packages", "packages-dev":
-			if err = parsePackageArray(decoder, data, lineBreaks, regs); err != nil {
-				return nil, fmt.Errorf("parse composer.lock: parse top level %s array: %v", key, err)
+			if err = parsePackageArray(decoder, field, data, lineBreaks, regs); err != nil {
+				return nil, fmt.Errorf("parse composer.lock: %w", err)
 			}
+			seen[field] = true
 		default:
 			if err = decoder.SkipValue(); err != nil {
-				return nil, fmt.Errorf("parse composer.lock: %v", err)
+				return nil, fmt.Errorf("parse composer.lock field %q: %w", field, err)
 			}
 		}
 	}
@@ -80,31 +82,42 @@ func parseRegions(data []byte) (regions, error) {
 		return nil, fmt.Errorf("parse composer.lock: %v", err)
 	}
 
+	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse composer.lock: trailing data")
+	}
+
+	for _, field := range []string{"packages", "packages-dev"} {
+		if !seen[field] {
+			return nil, fmt.Errorf("parse composer.lock: missing %q array", field)
+		}
+	}
+
 	return regs, nil
 }
 
-func parsePackageArray(decoder *jsontext.Decoder, data []byte, newlines []int, regions regions) error {
+func parsePackageArray(decoder *jsontext.Decoder, field string, data []byte, newlines []int, regions regions) error {
 	if err := expectDelim(decoder, '['); err != nil {
-		return err
+		return fmt.Errorf("%s: %w", field, err)
 	}
 
-	for decoder.PeekKind() != jsontext.KindEndArray {
+	for i := 0; decoder.PeekKind() != jsontext.KindEndArray; i++ {
 		if err := expectDelim(decoder, '{'); err != nil {
-			return err
+			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
 
 		pkg, reg, err := locatePackageRegion(decoder, data, newlines)
 		if err != nil {
-			return err
+			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
 
-		if _, ok := regions[pkg]; ok {
-			return fmt.Errorf("duplicate package %q", pkg)
+		identity := packageIdentity(pkg)
+		if _, ok := regions[identity]; ok {
+			return fmt.Errorf("%s[%d]: duplicate package %q", field, i, pkg)
 		}
-		regions[pkg] = reg
+		regions[identity] = reg
 
 		if err := expectDelim(decoder, '}'); err != nil {
-			return err
+			return fmt.Errorf("%s[%d] package %q: %w", field, i, pkg, err)
 		}
 	}
 
@@ -116,14 +129,14 @@ func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int)
 	var offset int64
 
 	for decoder.PeekKind() != jsontext.KindEndObject {
-		key, err := nextJSONString(decoder)
+		field, err := nextJSONString(decoder)
 		if err != nil {
-			return "", region{}, fmt.Errorf("parse package field key: %v", err)
+			return "", region{}, fmt.Errorf("parse package field: %v", err)
 		}
 
-		if key != "name" {
+		if field != "name" {
 			if err = decoder.SkipValue(); err != nil {
-				return "", region{}, err
+				return "", region{}, fmt.Errorf("parse package field %q: %w", field, err)
 			}
 			continue
 		}
@@ -133,8 +146,8 @@ func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int)
 		if err != nil {
 			return "", region{}, fmt.Errorf("parse package name value: %v", err)
 		}
-		if val == "" {
-			return "", region{}, errors.New("parse package name value: expected non-empty string")
+		if err := validatePackageName(val); err != nil {
+			return "", region{}, fmt.Errorf("name %q: %w", val, err)
 		}
 		name = val
 	}

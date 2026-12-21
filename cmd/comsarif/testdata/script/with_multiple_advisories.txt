@@ -18,7 +18,8 @@ cmp stdout findings.golden
         "affectedVersions": "<2.0"
       }
     ]
-  }
+  },
+  "abandoned": []
 }
 
 -- composer.lock --

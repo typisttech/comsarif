@@ -1,0 +1,34 @@
+exec comsarif --audit audit.json --lock composer.lock
+! stderr .
+stdout 'Package vendor/old \(\*\) is vulnerable to ADV-001'
+findings
+cmp stdout findings.golden
+
+-- audit.json --
+{
+  "advisories": {
+    "vendor/old": [
+      {"advisoryId": "ADV-001", "packageName": "Vendor/OLD", "affectedVersions": "*"}
+    ]
+  },
+  "ignored-advisories": {
+    "VENDOR/old": [
+      {"advisoryId": "ADV-001", "packageName": "Vendor/OLD", "affectedVersions": "*"}
+    ]
+  },
+  "abandoned": []
+}
+
+-- composer.lock --
+{
+  "packages": [
+    {
+      "name": "vendor/old"
+    }
+  ],
+  "packages-dev": []
+}
+
+-- findings.golden --
+advisory/vendor/old/ADV-001 composer.lock:4:7-4:27 3c0991ee3e6e1c8a:1
+advisory/vendor/old/ADV-001 composer.lock:4:7-4:27 3c0991ee3e6e1c8a:1

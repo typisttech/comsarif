@@ -1,0 +1,10 @@
+exec comsarif --audit audit.json --lock composer.lock
+! stderr .
+findings
+! stdout .
+
+-- audit.json --
+{"abandoned":[]}
+
+-- composer.lock --
+{"packages":[],"packages-dev":[]}

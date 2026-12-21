@@ -2,6 +2,7 @@ package comsarif
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ type audit struct {
 }
 
 func newAudit(r io.Reader) (audit, error) {
-	var raw rawAudit
+	var raw *rawAudit
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return audit{}, fmt.Errorf("parse audit JSON: %v", err)
@@ -25,7 +26,12 @@ func newAudit(r io.Reader) (audit, error) {
 		return audit{}, fmt.Errorf("parse audit JSON: %v", err)
 	}
 
-	var aud audit
+	if raw == nil {
+		return audit{}, errors.New("parse audit JSON: expected object")
+	}
+	if raw.Abandoned == nil {
+		return audit{}, errors.New("missing audit JSON field abandoned")
+	}
 
 	advisories, err := raw.Advisories.normalize()
 	if err != nil {
@@ -37,12 +43,15 @@ func newAudit(r io.Reader) (audit, error) {
 		return audit{}, fmt.Errorf("normalize audit JSON ignored-advisories: %v", err)
 	}
 
-	//nolint:gocritic
-	aud.advisories = append(advisories, ignoredAdvisories...)
+	abandonments, err := raw.Abandoned.normalize()
+	if err != nil {
+		return audit{}, fmt.Errorf("normalize audit JSON abandoned: %w", err)
+	}
 
-	aud.abandonments = raw.Abandoned.normalize()
-
-	return aud, nil
+	return audit{
+		advisories:   append(advisories, ignoredAdvisories...),
+		abandonments: abandonments,
+	}, nil
 }
 
 type advisory struct {
@@ -235,7 +244,7 @@ type rawAdvisories map[string][]rawAdvisory
 
 func (as *rawAdvisories) UnmarshalJSON(b []byte) error {
 	var m map[string][]rawAdvisory
-	if err := unmarshalJSONObjectOrEmptyArray(b, "advisories", &m); err != nil {
+	if err := unmarshalJSONObjectOrEmptyArray(b, &m); err != nil {
 		return err
 	}
 	*as = m
@@ -250,10 +259,24 @@ func (as *rawAdvisories) normalize() ([]advisory, error) {
 
 	var advs []advisory
 	for pkg, raws := range m {
+		if err := validatePackageName(pkg); err != nil {
+			return nil, fmt.Errorf("package name %q: %w", pkg, err)
+		}
+		if raws == nil {
+			return nil, fmt.Errorf("package %q: expected array of advisory records", pkg)
+		}
+
+		identity := packageIdentity(pkg)
 		for i, raw := range raws {
 			adv, err := raw.normalize()
 			if err != nil {
-				return nil, fmt.Errorf("package %q advisories[%d]: %w", pkg, i, err)
+				return nil, fmt.Errorf("package %q record[%d]: %w", pkg, i, err)
+			}
+			if adv.packageName != identity {
+				return nil, fmt.Errorf(
+					"package %q record[%d]: packageName %q does not match package name",
+					pkg, i, adv.packageName,
+				)
 			}
 			advs = append(advs, adv)
 		}
@@ -275,15 +298,26 @@ type rawAdvisory struct {
 	Sources            []rawAdvisorySource `json:"sources"`
 }
 
+func (a *rawAdvisory) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() != jsontext.KindBeginObject {
+		return errors.New("expected advisory record object")
+	}
+	type record rawAdvisory
+	return json.UnmarshalDecode(dec, (*record)(a))
+}
+
 func (a rawAdvisory) normalize() (advisory, error) {
 	id := normalizeString(a.AdvisoryID)
 	if id == "" {
 		return advisory{}, errors.New("missing advisoryId")
 	}
 
-	pkg := normalizeString(a.PackageName)
-	if pkg == "" {
+	if a.PackageName == nil {
 		return advisory{}, errors.New("missing packageName")
+	}
+	pkg := *a.PackageName
+	if err := validatePackageName(pkg); err != nil {
+		return advisory{}, fmt.Errorf("packageName: %w", err)
 	}
 
 	avs := normalizeString(a.AffectedVersions)
@@ -293,17 +327,16 @@ func (a rawAdvisory) normalize() (advisory, error) {
 
 	srcs := make([]advisorySource, 0, len(a.Sources))
 	for i := range a.Sources {
-		src, err := a.Sources[i].normalize()
-		if err != nil {
+		src := a.Sources[i].normalize()
+		if src.name == "" && src.remoteID == "" {
 			continue
 		}
-
 		srcs = append(srcs, src)
 	}
 
 	return advisory{
 		id:                 id,
-		packageName:        pkg,
+		packageName:        packageIdentity(pkg),
 		affectedVersions:   avs,
 		title:              normalizeString(a.Title),
 		cve:                normalizeString(a.CVE),
@@ -320,16 +353,31 @@ type rawAdvisorySource struct {
 	RemoteID *string `json:"remoteId"`
 }
 
-func (s rawAdvisorySource) normalize() (advisorySource, error) {
-	rid := normalizeString(s.RemoteID)
-	if rid == "" {
-		return advisorySource{}, errors.New("empty remoteID")
+func (s *rawAdvisorySource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	switch dec.PeekKind() {
+	case jsontext.KindBeginObject:
+		type src rawAdvisorySource
+		return json.UnmarshalDecode(dec, (*src)(s))
+	case jsontext.KindBeginArray:
+		b, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(bytes.TrimSpace(b[1:]), []byte("]")) {
+			*s = rawAdvisorySource{}
+			return nil
+		}
+		return errors.New("expected advisory source object or empty array")
+	default:
+		return errors.New("expected advisory source object or empty array")
 	}
+}
 
+func (s rawAdvisorySource) normalize() advisorySource {
 	return advisorySource{
 		name:     normalizeString(s.Name),
-		remoteID: rid,
-	}, nil
+		remoteID: normalizeString(s.RemoteID),
+	}
 }
 
 // rawAbandonments accepts either an object mapping package -> *string or
@@ -338,53 +386,47 @@ type rawAbandonments map[string]*string
 
 func (as *rawAbandonments) UnmarshalJSON(b []byte) error {
 	var m map[string]*string
-	if err := unmarshalJSONObjectOrEmptyArray(b, "abandoned", &m); err != nil {
+	if err := unmarshalJSONObjectOrEmptyArray(b, &m); err != nil {
 		return err
 	}
 	*as = m
 	return nil
 }
 
-func (as *rawAbandonments) normalize() []abandonment {
-	if as == nil {
-		return nil
-	}
-	m := *as
-
-	norms := make([]abandonment, 0, len(m))
-	for pkg, re := range m {
-		name := normalizeString(&pkg)
-		if name == "" {
-			continue
+func (as rawAbandonments) normalize() ([]abandonment, error) {
+	norms := make([]abandonment, 0, len(as))
+	for pkg, re := range as {
+		if err := validatePackageName(pkg); err != nil {
+			return nil, fmt.Errorf("package name %q: %w", pkg, err)
 		}
 
 		norms = append(norms, abandonment{
-			packageName: name,
-			replacement: normalizeString(re),
+			packageName: packageIdentity(pkg),
+			replacement: packageIdentity(normalizeString(re)),
 		})
 	}
 
-	return norms
+	return norms, nil
 }
 
-func unmarshalJSONObjectOrEmptyArray[T any](b []byte, fieldName string, dst *map[string]T) error {
+func unmarshalJSONObjectOrEmptyArray[T any](b []byte, dst *map[string]T) error {
 	b = bytes.TrimSpace(b)
-	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
-		return nil
+	if len(b) == 0 {
+		return errors.New("expected object or empty array")
 	}
 
 	switch b[0] {
 	case '[':
 		inner := bytes.TrimSpace(b[1:])
-		if len(inner) == 0 || inner[0] != ']' {
-			return fmt.Errorf("expected empty array for %s", fieldName)
+		if !bytes.Equal(inner, []byte("]")) {
+			return errors.New("expected empty array")
 		}
 		*dst = map[string]T{}
 		return nil
 	case '{':
 		return json.Unmarshal(b, dst)
 	default:
-		return fmt.Errorf("invalid %s JSON", fieldName)
+		return errors.New("expected object or empty array")
 	}
 }
 

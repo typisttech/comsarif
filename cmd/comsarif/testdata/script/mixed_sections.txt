@@ -57,13 +57,14 @@ cmp stdout findings.golden
     {
       "name": "vendor/a"
     }
-  ]
+  ],
+  "packages-dev": []
 }
 
 -- findings.golden --
-abandoned composer.lock:4:7-4:25 c55c42a05dd7541d:1
-advisory/vendor/a/ADV-001 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
-advisory/vendor/a/ADV-002 composer.lock:10:7-10:25 c52b8f77ff48bacd:1
-advisory/vendor/b/ADV-001 composer.lock:7:7-7:25 a8a87a73c66ada41:1
-advisory/vendor/b/ADV-002 composer.lock:7:7-7:25 a8a87a73c66ada41:1
-advisory/vendor/z/ADV-001 composer.lock:4:7-4:25 c55c42a05dd7541d:1
+abandoned composer.lock:4:7-4:25 ef415fc62e93708c:1
+advisory/vendor/a/ADV-001 composer.lock:10:7-10:25 8c19dedef7144694:1
+advisory/vendor/a/ADV-002 composer.lock:10:7-10:25 8c19dedef7144694:1
+advisory/vendor/b/ADV-001 composer.lock:7:7-7:25 c6b920301321d424:1
+advisory/vendor/b/ADV-002 composer.lock:7:7-7:25 c6b920301321d424:1
+advisory/vendor/z/ADV-001 composer.lock:4:7-4:25 ef415fc62e93708c:1

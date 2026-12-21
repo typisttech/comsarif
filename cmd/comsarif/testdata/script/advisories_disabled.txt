@@ -1,13 +1,14 @@
-# Composer 2.11.4 with config.policy.advisories.audit set to ignore.
+# With config.policy.advisories.audit set to ignore.
 exec comsarif --audit audit.json --lock composer.lock
 ! stderr .
+stdout 'Package vendor/old is abandoned'
 findings
 cmp stdout findings.golden
 
 -- audit.json --
 {
   "abandoned": {
-    "vendor/old": null
+    "Vendor/OLD": null
   },
   "filter": [],
   "cooldown": []
@@ -20,8 +21,9 @@ cmp stdout findings.golden
       "name": "vendor/old",
       "abandoned": true
     }
-  ]
+  ],
+  "packages-dev": []
 }
 
 -- findings.golden --
-abandoned composer.lock:4:7-4:27 ef3c0f61bbf1548f:1
+abandoned composer.lock:4:7-4:27 b32509f8c432bc86:1

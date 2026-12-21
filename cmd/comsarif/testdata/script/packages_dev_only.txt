@@ -1,5 +1,6 @@
 exec comsarif --audit audit.json --lock composer.lock
 ! stderr .
+stdout 'Package vendor/dev-pkg'
 findings
 cmp stdout findings.golden
 
@@ -9,7 +10,7 @@ cmp stdout findings.golden
     "vendor/dev-pkg": [
       {
         "advisoryId": "ADV-001",
-        "packageName": "vendor/dev-pkg",
+        "packageName": "Vendor/Dev-Pkg",
         "affectedVersions": ">=1.0.0,<2.0.0"
       }
     ]

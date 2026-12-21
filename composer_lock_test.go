@@ -341,7 +341,7 @@ func TestParsePackageArray(t *testing.T) {
 			}
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
-			if err := parsePackageArray(dec, data, newlines, regs); err != nil {
+			if err := parsePackageArray(dec, "packages", data, newlines, regs); err != nil {
 				t.Fatalf("parsePackageArray() unexpected error: %v", err)
 			}
 			opts := cmp.Options{
@@ -386,7 +386,7 @@ func TestParsePackageArray_Errors(t *testing.T) {
 			}
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
-			if err := parsePackageArray(dec, data, newlines, regs); err == nil {
+			if err := parsePackageArray(dec, "packages", data, newlines, regs); err == nil {
 				t.Fatal("parsePackageArray() unexpected success")
 			}
 		})
@@ -407,11 +407,12 @@ func TestNewRegions(t *testing.T) {
 			`{
     "packages": [
         {"name": "vendor/foo"}
-    ]
+    ],
+    "packages-dev": []
 }
 `,
 			"vendor/foo",
-			region{line: 3, startColumn: 10, endColumn: 30, hash: "983435fd84409b6b:1"},
+			region{line: 3, startColumn: 10, endColumn: 30, hash: "2705340bf2b30512:1"},
 		},
 		{
 			"nested_name_in_packages_before",
@@ -419,10 +420,11 @@ func TestNewRegions(t *testing.T) {
     "packages": [
         {"extra":{"foo":{"name":"psr/log"}},"name":"monolog/monolog"},
         {"name":"psr/log"}
-    ]
+    ],
+    "packages-dev": []
 }`,
 			"psr/log",
-			region{line: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
+			region{line: 4, startColumn: 10, endColumn: 26, hash: "fb3992c83f0b34a1:1"},
 		},
 		{
 			"nested_name_in_packages_after",
@@ -430,32 +432,35 @@ func TestNewRegions(t *testing.T) {
     "packages": [
         {"name":"psr/log"},
         {"name":"monolog/monolog","extra":{"foo":{"name":"psr/log"}}}
-    ]
+    ],
+    "packages-dev": []
 }`,
 			"psr/log",
-			region{line: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
+			region{line: 3, startColumn: 10, endColumn: 26, hash: "4263827cb9a0f22a:1"},
 		},
 		{
 			"nested_name_in_packages_dev_before",
 			`{
+    "packages": [],
     "packages-dev": [
         {"extra":{"foo":{"name":"psr/log"}},"name":"monolog/monolog"},
         {"name":"psr/log"}
     ]
 }`,
 			"psr/log",
-			region{line: 4, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
+			region{line: 5, startColumn: 10, endColumn: 26, hash: "5a87f14a83c2596e:1"},
 		},
 		{
 			"nested_name_in_packages_dev_after",
 			`{
+    "packages": [],
     "packages-dev": [
         {"name":"psr/log"},
         {"name":"monolog/monolog","extra":{"foo":{"name":"psr/log"}}}
     ]
 }`,
 			"psr/log",
-			region{line: 3, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
+			region{line: 4, startColumn: 10, endColumn: 26, hash: "22ad75b9acc5ec51:1"},
 		},
 	}
 
@@ -477,7 +482,7 @@ func TestNewRegions(t *testing.T) {
 	}
 }
 
-func TestNewRegions_keys(t *testing.T) {
+func TestNewRegions_Keys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -485,15 +490,22 @@ func TestNewRegions_keys(t *testing.T) {
 		json     string
 		wantKeys []string
 	}{
-		{"empty_object", `{}`, nil},
-		{"empty_packages_array", `{"packages":[]}`, nil},
-		{"single_package_in_packages", `{"packages":[{"name":"vendor/foo"}]}`, []string{"vendor/foo"}},
+		{"empty_lock", ` {"packages":[],"packages-dev":[]} `, nil},
+		{
+			"single_package_in_packages",
+			`{"packages":[{"name":"vendor/foo"}],"packages-dev":[]}`,
+			[]string{"vendor/foo"},
+		},
 		{
 			"multiple_packages_in_packages",
-			`{"packages":[{"name":"vendor/foo"},{"name":"vendor/bar"}]}`,
+			`{"packages":[{"name":"vendor/foo"},{"name":"vendor/bar"}],"packages-dev":[]}`,
 			[]string{"vendor/foo", "vendor/bar"},
 		},
-		{"single_package_in_packages_dev", `{"packages-dev":[{"name":"vendor/dev"}]}`, []string{"vendor/dev"}},
+		{
+			"single_package_in_packages_dev",
+			`{"packages-dev":[{"name":"Vendor/Dev"}],"packages":[]}`,
+			[]string{"vendor/dev"},
+		},
 		{
 			"both_packages_and_packages_dev",
 			`{"packages":[{"name":"vendor/foo"}],"packages-dev":[{"name":"vendor/dev"}]}`,
@@ -501,27 +513,27 @@ func TestNewRegions_keys(t *testing.T) {
 		},
 		{
 			"unknown_top_level_key_skipped",
-			`{"content-hash":"abc123","packages":[{"name":"vendor/foo"}]}`,
+			`{"content-hash":"abc123","packages":[{"name":"vendor/foo"}],"packages-dev":[]}`,
 			[]string{"vendor/foo"},
 		},
 		{
 			"unknown_key_with_object_value_skipped",
-			`{"extra":{"key":"val"},"packages":[{"name":"vendor/foo"}]}`,
+			`{"extra":{"key":"val"},"packages":[{"name":"vendor/foo"}],"packages-dev":[]}`,
 			[]string{"vendor/foo"},
 		},
 		{
 			"unknown_key_with_array_value_skipped",
-			`{"aliases":["a","b"],"packages":[{"name":"vendor/foo"}]}`,
+			`{"aliases":["a","b"],"packages":[{"name":"vendor/foo"}],"packages-dev":[]}`,
 			[]string{"vendor/foo"},
 		},
 		{
 			"package_with_many_fields_before_name",
-			`{"packages":[{"a":"1","b":"2","c":"3","d":"4","name":"vendor/many"}]}`,
+			`{"packages":[{"a":"1","b":"2","c":"3","d":"4","name":"vendor/many"}],"packages-dev":[]}`,
 			[]string{"vendor/many"},
 		},
 		{
 			"nested_packages_key_not_parsed_as_top_level",
-			`{"packages":[{"name":"vendor/foo","packages":[{"name":"nested/pkg"}]}]}`,
+			`{"packages":[{"name":"vendor/foo","packages":[{"name":"nested/pkg"}]}],"packages-dev":[]}`,
 			[]string{"vendor/foo"},
 		},
 	}
@@ -547,7 +559,7 @@ func TestNewRegions_keys(t *testing.T) {
 	}
 }
 
-func TestNewRegions_errors(t *testing.T) {
+func TestNewRegions_Errors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

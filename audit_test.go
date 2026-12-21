@@ -279,7 +279,6 @@ func TestAdvisory_ruleID(t *testing.T) {
 		{"slashes_in_id", advisory{packageName: "a/b", id: "C/D"}, "advisory/a/b/C/D"},
 		{"numeric_id", advisory{packageName: "p/q", id: "12345"}, "advisory/p/q/12345"},
 		{"WPSEC_id", advisory{packageName: "wp/plugin", id: "WPSECADV/WF/001"}, "advisory/wp/plugin/WPSECADV/WF/001"},
-		{"unicode", advisory{packageName: "漢字/pkg", id: "ADV"}, "advisory/漢字/pkg/ADV"},
 		{"spaces_in_fields", advisory{packageName: "a b", id: "c d"}, "advisory/a b/c d"},
 		{"hyphen_package", advisory{packageName: "foo-bar/baz", id: "X-001"}, "advisory/foo-bar/baz/X-001"},
 	}
@@ -615,9 +614,6 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 	}{
 		{"empty_object", `{}`, map[string]string{}},
 		{"empty_array", `[]`, map[string]string{}},
-		{"null", `null`, nil},
-		{"empty_bytes_nil_result", ``, nil},
-		{"whitespace_then_null", `  null  `, nil},
 		{"object_with_entry", `{"a":"b"}`, map[string]string{"a": "b"}},
 		{"object_multiple_entries", `{"x":"1","y":"2"}`, map[string]string{"x": "1", "y": "2"}},
 	}
@@ -626,7 +622,7 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var dst map[string]string
-			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), "field", &dst)
+			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), &dst)
 			if err != nil {
 				t.Fatalf("unmarshalJSONObjectOrEmptyArray() unexpected error: %v", err)
 			}
@@ -637,7 +633,7 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 	}
 }
 
-func TestUnmarshalJSONObjectOrEmptyArray_error(t *testing.T) {
+func TestUnmarshalJSONObjectOrEmptyArray_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -655,7 +651,7 @@ func TestUnmarshalJSONObjectOrEmptyArray_error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var dst map[string]string
-			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), "field", &dst)
+			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), &dst)
 			if err == nil {
 				t.Errorf("unmarshalJSONObjectOrEmptyArray() unexpected success")
 			}
@@ -673,8 +669,6 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 	}{
 		{"empty_object", `{}`, rawAdvisories{}},
 		{"empty_array", `[]`, rawAdvisories{}},
-		{"null", `null`, nil},
-		{"whitespace_then_null", `  null  `, nil},
 		{"object_with_single_package_no_advisories", `{"vendor/pkg":[]}`, rawAdvisories{"vendor/pkg": {}}},
 		{
 			"object_with_single_advisory",
@@ -703,7 +697,7 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_UnmarshalJSON_error(t *testing.T) {
+func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -781,7 +775,7 @@ func TestRawAdvisories_normalize(t *testing.T) {
 			rawAdvisories{
 				"p/q": {{
 					AdvisoryID:       new("  ADV-999  "),
-					PackageName:      new("  p/q  "),
+					PackageName:      new("p/q"),
 					AffectedVersions: new("  <3.0  "),
 				}},
 			},
@@ -859,7 +853,7 @@ func TestRawAdvisories_normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_normalize_error(t *testing.T) {
+func TestRawAdvisories_normalize_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -898,7 +892,7 @@ func TestRawAdvisories_normalize_error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_normalize_nilReceiver(t *testing.T) {
+func TestRawAdvisories_normalize_NilReceiver(t *testing.T) {
 	t.Parallel()
 	var ra *rawAdvisories
 	got, err := ra.normalize()
@@ -962,7 +956,7 @@ func TestRawAdvisory_normalize(t *testing.T) {
 			"whitespace_trimmed",
 			rawAdvisory{
 				AdvisoryID:       new("  ADV-003  "),
-				PackageName:      new("  c/d  "),
+				PackageName:      new("c/d"),
 				AffectedVersions: new("  <1.0  "),
 			},
 			advisory{
@@ -973,7 +967,7 @@ func TestRawAdvisory_normalize(t *testing.T) {
 			},
 		},
 		{
-			"source_with_remoteID_included",
+			"source_full",
 			rawAdvisory{
 				AdvisoryID:       new("ADV-004"),
 				PackageName:      new("p/q"),
@@ -988,7 +982,7 @@ func TestRawAdvisory_normalize(t *testing.T) {
 			},
 		},
 		{
-			"source_without_remoteID_skipped",
+			"source_name_only",
 			rawAdvisory{
 				AdvisoryID:       new("ADV-005"),
 				PackageName:      new("p/q"),
@@ -999,7 +993,22 @@ func TestRawAdvisory_normalize(t *testing.T) {
 				id:               "ADV-005",
 				packageName:      "p/q",
 				affectedVersions: "<1.0",
-				sources:          []advisorySource{},
+				sources:          []advisorySource{{name: "GitHub"}},
+			},
+		},
+		{
+			"source_remoteID_only",
+			rawAdvisory{
+				AdvisoryID:       new("ADV-005"),
+				PackageName:      new("p/q"),
+				AffectedVersions: new("<1.0"),
+				Sources:          []rawAdvisorySource{{RemoteID: new("GHSA-001")}},
+			},
+			advisory{
+				id:               "ADV-005",
+				packageName:      "p/q",
+				affectedVersions: "<1.0",
+				sources:          []advisorySource{{remoteID: "GHSA-001"}},
 			},
 		},
 		{
@@ -1034,7 +1043,7 @@ func TestRawAdvisory_normalize(t *testing.T) {
 	}
 }
 
-func TestRawAdvisory_normalize_error(t *testing.T) {
+func TestRawAdvisory_normalize_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1160,37 +1169,9 @@ func TestRawAdvisorySource_normalize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := tt.rawAdvSrc.normalize()
-			if err != nil {
-				t.Fatalf("normalize() unexpected error: %v", err)
-			}
+			got := tt.rawAdvSrc.normalize()
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(advisorySource{})); diff != "" {
 				t.Errorf("normalize() mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-func TestRawAdvisorySource_normalize_error(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		rawAdvSrc rawAdvisorySource
-	}{
-		{"remoteID_nil", rawAdvisorySource{Name: new("GitHub"), RemoteID: nil}},
-		{"remoteID_empty_string", rawAdvisorySource{Name: new("GitHub"), RemoteID: new("")}},
-		{"remoteID_whitespace_only", rawAdvisorySource{Name: new("GitHub"), RemoteID: new("   ")}},
-		{"both_nil", rawAdvisorySource{Name: nil, RemoteID: nil}},
-		{"both_empty", rawAdvisorySource{Name: new(""), RemoteID: new("")}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := tt.rawAdvSrc.normalize()
-			if err == nil {
-				t.Error("normalize() unexpected success")
 			}
 		})
 	}
@@ -1206,11 +1187,9 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 	}{
 		{"empty_object", `{}`, rawAbandonments{}},
 		{"empty_array", `[]`, rawAbandonments{}},
-		{"null", `null`, nil},
 		{"with_entry", `{"vendor/old":"vendor/new"}`, rawAbandonments{"vendor/old": new("vendor/new")}},
 		{"with_null_replacement", `{"vendor/old":null}`, rawAbandonments{"vendor/old": nil}},
 		{"multiple_entries", `{"a/b":"c/d","e/f":"g/h"}`, rawAbandonments{"a/b": new("c/d"), "e/f": new("g/h")}},
-		{"whitespace_then_null", `  null  `, nil},
 	}
 
 	for _, tt := range tests {
@@ -1228,7 +1207,7 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_UnmarshalJSON_error(t *testing.T) {
+func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1282,11 +1261,6 @@ func TestRawAbandonments_normalize(t *testing.T) {
 			[]abandonment{{packageName: "vendor/old", replacement: ""}},
 		},
 		{
-			"whitespace_package_name_skipped",
-			rawAbandonments{"   ": new("vendor/new")},
-			[]abandonment{},
-		},
-		{
 			"replacement_whitespace_trimmed",
 			rawAbandonments{"vendor/old": new("  vendor/new  ")},
 			[]abandonment{{packageName: "vendor/old", replacement: "vendor/new"}},
@@ -1299,11 +1273,6 @@ func TestRawAbandonments_normalize(t *testing.T) {
 				{packageName: "e/f", replacement: "g/h"},
 				{packageName: "i/j", replacement: ""},
 			},
-		},
-		{
-			"empty_package_name_skipped",
-			rawAbandonments{"": new("vendor/new")},
-			[]abandonment{},
 		},
 		{
 			"unicode_package_name",
@@ -1326,20 +1295,14 @@ func TestRawAbandonments_normalize(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ra := tt.rawAbs
-			got := ra.normalize()
+			got, err := ra.normalize()
+			if err != nil {
+				t.Fatalf("normalize() unexpected error: %v", err)
+			}
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(abandonment{}), sortByPkg); diff != "" {
 				t.Errorf("normalize() mismatch (-want +got):\n%s", diff)
 			}
 		})
-	}
-}
-
-func TestRawAbandonments_normalize_nilReceiver(t *testing.T) {
-	t.Parallel()
-	var ra *rawAbandonments
-	got := ra.normalize()
-	if got != nil {
-		t.Errorf("normalize() = %v, want nil", got)
 	}
 }
 
@@ -1361,12 +1324,6 @@ func TestNewAudit(t *testing.T) {
 		{
 			"empty_advisories_and_abandoned_as_arrays",
 			`{"advisories":[],"ignored-advisories":[],"abandoned":[]}`,
-			0,
-			0,
-		},
-		{
-			"null_fields",
-			`{"advisories":null,"ignored-advisories":null,"abandoned":null}`,
 			0,
 			0,
 		},
@@ -1451,7 +1408,7 @@ func TestNewAudit(t *testing.T) {
 	}
 }
 
-func TestNewAudit_error(t *testing.T) {
+func TestNewAudit_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1485,5 +1442,118 @@ func TestNewAudit_error(t *testing.T) {
 				t.Errorf("newAudit() unexpected success")
 			}
 		})
+	}
+}
+
+func TestNewAudit_Validation(t *testing.T) {
+	t.Parallel()
+
+	const record = `"advisoryId":"ADV","packageName":"Vendor/Pkg","affectedVersions":"*"`
+	tests := []struct {
+		name string
+		json string
+	}{
+		{"root_null", `null`},
+		{"trailing_object", `{"abandoned":[]} {}`},
+		{"duplicate_ignored_key", `{"abandoned":[],"filter":{"nested":{"key":1,"key":2}}}`},
+		{"missing_abandoned", `{}`},
+		{"null_abandoned", `{"abandoned":null}`},
+		{"empty_abandoned_key", `{"abandoned":{"":null}}`},
+		{"padded_abandoned_key", `{"abandoned":{" vendor/pkg":null}}`},
+		{"wrong_replacement_type", `{"abandoned":{"vendor/pkg":false}}`},
+		{"null_advisories", `{"abandoned":[],"advisories":null}`},
+		{"null_ignored_advisories", `{"abandoned":[],"ignored-advisories":null}`},
+		{
+			"padded_package_key",
+			`{"abandoned":[],"advisories":{"vendor/pkg ":[]}}`,
+		},
+		{
+			"blank_ignored_package_key",
+			`{"abandoned":[],"ignored-advisories":{" ":[]}}`,
+		},
+		{"null_list", `{"abandoned":[],"advisories":{"vendor/pkg":null}}`},
+		{"null_record", `{"abandoned":[],"advisories":{"vendor/pkg":[null]}}`},
+		{
+			"mismatch",
+			`{"abandoned":[],"ignored-advisories":{"other/pkg":[{` + record + `}]}}`,
+		},
+		{
+			"unicode_case_mismatch",
+			`{"abandoned":[],"advisories":{"vendor/ä":[{"advisoryId":"ADV","packageName":"Vendor/Ä","affectedVersions":"*"}]}}`,
+		},
+		{
+			"padded_name",
+			`{"abandoned":[],"advisories":{"vendor/pkg":[{"advisoryId":"ADV","packageName":" Vendor/Pkg ","affectedVersions":"*"}]}}`,
+		},
+		{
+			"wrong_optional_type",
+			`{"abandoned":[],"ignored-advisories":{"vendor/pkg":[{` + record + `,"title":true}]}}`,
+		},
+		{
+			"wrong_sources_type",
+			`{"abandoned":[],"advisories":{"vendor/pkg":[{` + record + `,"sources":{}}]}}`,
+		},
+		{
+			"null_source",
+			`{"abandoned":[],"advisories":{"vendor/pkg":[{` + record + `,"sources":[null]}]}}`,
+		},
+		{
+			"nonempty_source_array",
+			`{"abandoned":[],"advisories":{"vendor/pkg":[{` + record + `,"sources":[[],[1]]}]}}`,
+		},
+		{
+			"wrong_source_field_type",
+			`{"abandoned":[],"advisories":{"vendor/pkg":[{` + record + `,"sources":[{},{"remoteId":true}]}]}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := newAudit(strings.NewReader(tt.json))
+			if err == nil {
+				t.Fatal("newAudit() unexpectedly succeeded")
+			}
+		})
+	}
+}
+
+func TestNewAudit_LowercasesPackagesAndPreservesSources(t *testing.T) {
+	t.Parallel()
+	input := `{
+		"filter": true, "cooldown": 42, "unreachable-repositories": null,
+		"advisories": {"vendor/pkg": []},
+		"ignored-advisories": {"VENDOR/PKG": [{
+			"advisoryId": "ADV", "packageName": "Vendor/Pkg", "affectedVersions": "*",
+			"title": null, "cve": null, "link": null, "reportedAt": null,
+			"composerRepository": null, "severity": "unrecognized", "ignoreReason": {},
+			"sources": [{}, [], {"name":" ","remoteId":null}, {"name":" Names Only "}, {"remoteId":"ID"}]
+		}]},
+		"abandoned": {"VENDOR/Pkg": "Vendor/Next"}
+	}`
+
+	got, err := newAudit(strings.NewReader(input))
+	if err != nil {
+		t.Fatal("newAudit() unexpected error: %w", err)
+	}
+	want := audit{
+		advisories: []advisory{{
+			id: "ADV", packageName: "vendor/pkg", affectedVersions: "*",
+			sources: []advisorySource{{name: "Names Only"}, {remoteID: "ID"}},
+		}},
+		abandonments: []abandonment{{packageName: "vendor/pkg", replacement: "vendor/next"}},
+	}
+	if diff := cmp.Diff(
+		want, got,
+		cmp.AllowUnexported(audit{}, advisory{}, advisorySource{}, abandonment{}),
+	); diff != "" {
+		t.Errorf("newAudit() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestPackageIdentity(t *testing.T) {
+	t.Parallel()
+	if got := packageIdentity("VéndÖr/Pkg"); got != "véndÖr/pkg" {
+		t.Errorf("packageIdentity() = %q, want ASCII lowercase only", got)
 	}
 }

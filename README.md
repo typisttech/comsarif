@@ -39,6 +39,13 @@
 Convert [Composer audit reports](https://getcomposer.org/doc/03-cli.md#audit) to SARIF files,
 so that they can be uploaded to GitHub as [code scanning alerts](https://docs.github.com/en/code-security/concepts/code-scanning/about-code-scanning-alerts).
 
+ComSARIF targets the latest version of Composer and GitHub code scanning.
+It reports advisories, ignored advisories, and abandoned packages.
+It omits Composer's `filter` and `cooldown` findings.
+
+See the [conversion contract](CONVERSION.md) for input validation and how
+repeated advisory IDs map to SARIF rules and results.
+
 ## CLI Usage
 
 ```bash

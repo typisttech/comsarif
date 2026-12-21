@@ -1,4 +1,4 @@
-# Composer 2.11.4 with config.policy set to false.
+# With config.policy set to false.
 exec comsarif --audit audit.json --lock composer.lock
 ! stderr .
 findings
@@ -18,5 +18,6 @@ findings
       "name": "vendor/old",
       "abandoned": true
     }
-  ]
+  ],
+  "packages-dev": []
 }

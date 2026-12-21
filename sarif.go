@@ -3,6 +3,9 @@ package comsarif
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/owenrumney/go-sarif/v3/pkg/report/v210/sarif"
 )
@@ -76,7 +79,8 @@ func advisoryFindings(
 	aLoc *sarif.ArtifactLocation,
 	advisories ...advisory,
 ) ([]*sarif.ReportingDescriptor, []*sarif.Result, error) {
-	rules := make([]*sarif.ReportingDescriptor, 0, len(advisories))
+	type advisoryKey struct{ packageName, id string }
+	groups := make(map[advisoryKey][]advisory)
 	results := make([]*sarif.Result, 0, len(advisories))
 
 	for _, adv := range advisories {
@@ -85,19 +89,8 @@ func advisoryFindings(
 			return nil, nil, fmt.Errorf("package %q not found in composer.lock", adv.packageName)
 		}
 
-		pb := sarif.NewPropertyBag().
-			WithTags([]string{"dependency", "security"}).
-			Add("precision", "very-high")
-		if ss := adv.severity.score(); ss != "" {
-			pb.Add("security-severity", ss)
-		}
-
-		rule := sarif.NewRule(adv.ruleID()).
-			WithDescription(truncate(adv.description(), 1024)).
-			WithMarkdownHelp(adv.help()).
-			WithProperties(pb)
-		rule.WithFullDescription(rule.ShortDescription)
-		rules = append(rules, rule)
+		key := advisoryKey{packageName: adv.packageName, id: adv.id}
+		groups[key] = append(groups[key], adv)
 
 		result := sarif.NewRuleResult(adv.ruleID()).
 			WithMessage(sarif.NewTextMessage(adv.message())).
@@ -108,7 +101,50 @@ func advisoryFindings(
 		results = append(results, result)
 	}
 
+	rules := make([]*sarif.ReportingDescriptor, 0, len(groups))
+	for _, records := range groups {
+		rules = append(rules, newAdvisoryRule(records))
+	}
+
 	return rules, results, nil
+}
+
+func newAdvisoryRule(records []advisory) *sarif.ReportingDescriptor {
+	first := records[0]
+	var titledRecord advisory
+	var conflictingTitles bool
+	var score string
+	help := make(map[string]struct{}, len(records))
+	for _, record := range records {
+		// Positive scores have one digit before the decimal, so text order matches numeric order.
+		score = max(score, record.severity.score())
+		help[record.help()] = struct{}{}
+
+		if strings.TrimSpace(record.title) == "" {
+			continue
+		}
+		if titledRecord.title == "" {
+			titledRecord = record
+		}
+		conflictingTitles = conflictingTitles || titledRecord.title != record.title
+	}
+
+	description := titledRecord.description()
+	if description == "" || conflictingTitles {
+		description = fmt.Sprintf("Security advisory %s for %s", first.id, first.packageName)
+	}
+	pb := sarif.NewPropertyBag().
+		WithTags([]string{"dependency", "security"}).
+		Add("precision", "very-high")
+	if score != "" {
+		pb.Add("security-severity", score)
+	}
+
+	rule := sarif.NewRule(first.ruleID()).
+		WithDescription(truncate(description, 1024)).
+		WithMarkdownHelp(strings.Join(slices.Sorted(maps.Keys(help)), "\n---\n\n")).
+		WithProperties(pb)
+	return rule.WithFullDescription(rule.ShortDescription)
 }
 
 func truncate(s string, maxLen int) string {

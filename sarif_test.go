@@ -1,6 +1,8 @@
 package comsarif
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,7 +47,7 @@ func TestTruncate(t *testing.T) {
 	}
 }
 
-func TestNewRegions_hashes(t *testing.T) {
+func TestNewRegions_Hashes(t *testing.T) {
 	t.Parallel()
 
 	composerLock := `{
@@ -277,7 +279,7 @@ func TestAdvisoryFindings(t *testing.T) {
 	}
 }
 
-func TestAdvisoryFindings_ruleAndResultContent(t *testing.T) {
+func TestAdvisoryFindings_RuleAndResultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
@@ -425,7 +427,7 @@ func TestAbandonedFindings(t *testing.T) {
 	}
 }
 
-func TestAbandonedFindings_resultContent(t *testing.T) {
+func TestAbandonedFindings_ResultContent(t *testing.T) {
 	t.Parallel()
 
 	aLoc := sarif.NewSimpleArtifactLocation("composer.lock")
@@ -594,7 +596,7 @@ func TestBuild(t *testing.T) {
 func TestNewReport(t *testing.T) {
 	t.Parallel()
 
-	validComposerLock := `{"packages":[{"name":"vendor/pkg"}],"packages-dev":[]}`
+	validComposerLock := `{"packages":[{"name":"VENDOR/PKG"}],"packages-dev":[]}`
 	validAuditEmpty := `{"advisories":[],"abandoned":[]}`
 	validAuditWithAdvisory := `{
 		"advisories":{
@@ -613,14 +615,14 @@ func TestNewReport(t *testing.T) {
 	}`
 	validAuditBoth := `{
 		"advisories":{
-			"vendor/pkg":[{
+			"VENDOR/pkg":[{
 				"advisoryId":"ADV-001",
-				"packageName":"vendor/pkg",
+				"packageName":"Vendor/Pkg",
 				"affectedVersions":">=1.0",
 				"title":"Test"
 			}]
 		},
-		"abandoned":{"vendor/pkg":null}
+		"abandoned":{"vendor/PKG":null}
 	}`
 
 	tests := []struct {
@@ -698,7 +700,7 @@ func TestNewReport(t *testing.T) {
 	}
 }
 
-func TestNewReport_structure(t *testing.T) {
+func TestNewReport_Structure(t *testing.T) {
 	t.Parallel()
 
 	auditJSON := `{"advisories":[],"abandoned":[]}`
@@ -723,4 +725,273 @@ func TestNewReport_structure(t *testing.T) {
 	if run.Tool.Driver.Name == nil || *run.Tool.Driver.Name != "composer" {
 		t.Errorf("NewReport() tool name = %v, want composer", run.Tool.Driver.Name)
 	}
+}
+
+func TestNewReport_InvalidLockWithoutFindings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		lock string
+	}{
+		{"missing_prod", `{"packages-dev":[]}`},
+		{"missing_dev", `{"packages":[]}`},
+		{"null_list", `{"packages":[],"packages-dev":null}`},
+		{"object_list", `{"packages":{},"packages-dev":[]}`},
+		{"null_entry", `{"packages":[],"packages-dev":[null]}`},
+		{"missing_name", `{"packages":[{}],"packages-dev":[]}`},
+		{"blank_name", `{"packages":[{"name":" "}],"packages-dev":[]}`},
+		{"padded_name", `{"packages":[],"packages-dev":[{"name":"vendor/pkg "}]}`},
+		{
+			"duplicate_identity",
+			`{"packages":[{"name":"Vendor/Pkg"}],"packages-dev":[{"name":"vendor/pkg"}]}`,
+		},
+		{
+			"duplicate_identity_in_list",
+			`{"packages":[{"name":"Vendor/Pkg"},{"name":"vendor/pkg"}],"packages-dev":[]}`,
+		},
+		{"duplicate_list_key", `{"packages":[],"packages":[],"packages-dev":[]}`},
+		{
+			"duplicate_key_in_package_metadata",
+			`{"packages":[{"name":"vendor/pkg","extra":{"x":1,"x":2}}],"packages-dev":[]}`,
+		},
+		{"duplicate_key_in_unknown_field", `{"packages":[],"packages-dev":[],"extra":{"x":1,"x":2}}`},
+		{"trailing_object", `{"packages":[],"packages-dev":[]} {}`},
+		{"trailing_garbage", `{"packages":[],"packages-dev":[]} x`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := NewReport(
+				strings.NewReader(`{"abandoned":[]}`),
+				strings.NewReader(tt.lock),
+				"",
+				"composer.lock",
+			)
+			if got != nil || err == nil {
+				t.Fatalf("NewReport() returned (%v, %v), want nil report and an error", got, err)
+			}
+		})
+	}
+}
+
+func TestNewReport_AdvisoryRuleOrderIndependence(t *testing.T) {
+	t.Parallel()
+
+	forward := rulesByID(t, runSharedAdvisoryReport(t, false))
+	reversed := rulesByID(t, runSharedAdvisoryReport(t, true))
+	if diff := cmp.Diff(forward, reversed); diff != "" {
+		t.Errorf("rules changed after reversing records (-forward +reversed):\n%s", diff)
+	}
+}
+
+func TestNewReport_AdvisoryRuleDescriptions(t *testing.T) {
+	t.Parallel()
+
+	got := rulesByID(t, runSharedAdvisoryReport(t, false))
+
+	wants := map[string]string{
+		"advisory/vendor/pkg/ADV-1":   "Security advisory ADV-1 for vendor/pkg",
+		"advisory/vendor/other/ADV-1": "Security advisory ADV-1 for vendor/other",
+		"advisory/vendor/pkg/ADV-2":   "Other issue",
+	}
+	if len(got) != len(wants) {
+		t.Fatalf("got %d rules, want %d", len(got), len(wants))
+	}
+	for id, w := range wants {
+		g := got[id]
+		if g == nil {
+			t.Fatalf("missing rule %q", id)
+		}
+		if diff := cmp.Diff(&w, g.ShortDescription.Text); diff != "" {
+			t.Errorf("rule %q short description (-want +got):\n%s", id, diff)
+		}
+		if diff := cmp.Diff(&w, g.FullDescription.Text); diff != "" {
+			t.Errorf("rule %q full description (-want +got):\n%s", id, diff)
+		}
+	}
+}
+
+func TestNewReport_AdvisoryRuleSeverity(t *testing.T) {
+	t.Parallel()
+
+	got := make(map[string]sarif.Properties)
+	for id, rule := range rulesByID(t, runSharedAdvisoryReport(t, false)) {
+		got[id] = rule.Properties.Properties
+	}
+
+	want := map[string]sarif.Properties{
+		"advisory/vendor/pkg/ADV-1":   {"precision": "very-high", "security-severity": "9.0"},
+		"advisory/vendor/other/ADV-1": {"precision": "very-high"},
+		"advisory/vendor/pkg/ADV-2":   {"precision": "very-high"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("rule properties (-want +got):\n%s", diff)
+	}
+}
+
+func TestNewReport_AdvisoryRuleHelp(t *testing.T) {
+	t.Parallel()
+
+	const sharedID = "advisory/vendor/pkg/ADV-1"
+	got := rulesByID(t, runSharedAdvisoryReport(t, false))[sharedID]
+	if got == nil {
+		t.Fatalf("missing rule %q", sharedID)
+	}
+
+	adv1 := advisory{
+		id: "ADV-1", packageName: "vendor/pkg", affectedVersions: "<2", title: "Same first line\nFirst report",
+		severity: severityHigh, cve: "CVE-2023-1234",
+	}
+	adv2 := advisory{
+		id: "ADV-1", packageName: "vendor/pkg", affectedVersions: "<3", title: "Same first line\nSecond report",
+		severity: severityCritical,
+	}
+
+	want := adv1.help() + "\n---\n\n" + adv2.help()
+	if diff := cmp.Diff(&want, got.Help.Markdown); diff != "" {
+		t.Errorf("NewReport() rule %q Markdown help mismatch (-want +got):\n%s", sharedID, diff)
+	}
+}
+
+func TestNewReport_PreservesAdvisoryResults(t *testing.T) {
+	t.Parallel()
+
+	type finding struct{ ruleID, message string }
+	want := map[finding]int{
+		{"advisory/vendor/pkg/ADV-1", "Package vendor/pkg (<2) is vulnerable to CVE-2023-1234"}: 3,
+		{"advisory/vendor/pkg/ADV-1", "Package vendor/pkg (<3) is vulnerable to ADV-1"}:         1,
+		{"advisory/vendor/pkg/ADV-2", "Package vendor/pkg (<2) is vulnerable to CVE-2023-1234"}: 1,
+		{"advisory/vendor/pkg/ADV-2", "Package vendor/pkg (<2) is vulnerable to ADV-2"}:         1,
+		{"advisory/vendor/other/ADV-1", "Package vendor/other (<4) is vulnerable to ADV-1"}:     1,
+	}
+
+	tests := []struct {
+		name    string
+		reverse bool
+	}{
+		{"forward", false},
+		{"reversed", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runSharedAdvisoryReport(t, tt.reverse)
+			got := make(map[finding]int)
+			for _, result := range run.Results {
+				got[finding{*result.RuleID, *result.Message.Text}]++
+			}
+
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("results with reverse=%t (-want +got):\n%s", tt.reverse, diff)
+			}
+		})
+	}
+}
+
+func TestNewReport_IdenticalAdvisoryResults(t *testing.T) {
+	t.Parallel()
+
+	run := runSharedAdvisoryReport(t, false)
+	const repeatedMessage = "Package vendor/pkg (<2) is vulnerable to CVE-2023-1234"
+	var duplicates []*sarif.Result
+	for _, result := range run.Results {
+		if *result.RuleID == "advisory/vendor/pkg/ADV-1" && *result.Message.Text == repeatedMessage {
+			duplicates = append(duplicates, result)
+		}
+	}
+	if len(duplicates) != 3 {
+		t.Fatalf("got %d repeated results, want 3", len(duplicates))
+	}
+	for _, result := range duplicates[1:] {
+		if diff := cmp.Diff(duplicates[0], result); diff != "" {
+			t.Errorf("identical records produced different results (-first +repeated):\n%s", diff)
+		}
+	}
+}
+
+func runSharedAdvisoryReport(t *testing.T, reverse bool) *sarif.Run {
+	t.Helper()
+
+	const (
+		high = `{
+				"advisoryId": "ADV-1",
+				"packageName": "vendor/pkg",
+				"affectedVersions": "<2",
+				"title": "Same first line\nFirst report",
+				"severity": "high",
+				"cve": "CVE-2023-1234"
+			}`
+		critical = `{
+				"advisoryId": "ADV-1",
+				"packageName": "Vendor/Pkg",
+				"affectedVersions": "<3",
+				"title": "Same first line\nSecond report",
+				"severity": "critical"
+			}`
+		otherID = `{
+				"advisoryId": "ADV-2",
+				"packageName": "vendor/pkg",
+				"affectedVersions": "<2",
+				"title": "Other issue\nMore details",
+				"cve": "CVE-2023-1234"
+			}`
+		noTitle = `{
+				"advisoryId": "ADV-2",
+				"packageName": "Vendor/Pkg",
+				"affectedVersions": "<2",
+				"title": "  ",
+				"severity": "unrecognized"
+			}`
+	)
+
+	mixedCase := strings.Replace(high, "vendor/pkg", "Vendor/PKG", 1)
+	active := []string{high, high, critical, otherID}
+	ignored := []string{mixedCase, noTitle}
+	if reverse {
+		slices.Reverse(active)
+		slices.Reverse(ignored)
+		active, ignored = ignored, active
+	}
+
+	const lock = `{
+		"packages": [{"name": "VENDOR/PKG"}, {"name": "vendor/other"}],
+		"packages-dev": []
+	}`
+	audit := fmt.Sprintf(`{
+		"advisories": {
+			"vendor/pkg": [%s],
+			"vendor/other": [{
+				"advisoryId": "ADV-1",
+				"packageName": "vendor/other",
+				"affectedVersions": "<4",
+				"severity": "none"
+			}]
+		},
+		"ignored-advisories": {
+			"Vendor/Pkg": [%s]
+		},
+		"abandoned": []
+	}`, strings.Join(active, ","), strings.Join(ignored, ","))
+
+	report, err := NewReport(strings.NewReader(audit), strings.NewReader(lock), "/root", "composer.lock")
+	if err != nil {
+		t.Fatalf("NewReport() unexpected error: %v", err)
+	}
+	return report.Runs[0]
+}
+
+func rulesByID(t *testing.T, run *sarif.Run) map[string]*sarif.ReportingDescriptor {
+	t.Helper()
+
+	rules := make(map[string]*sarif.ReportingDescriptor, len(run.Tool.Driver.Rules))
+	for _, rule := range run.Tool.Driver.Rules {
+		if _, exists := rules[*rule.ID]; exists {
+			t.Fatalf("NewReport() duplicate rule ID %q", *rule.ID)
+		}
+		rules[*rule.ID] = rule
+	}
+	return rules
 }

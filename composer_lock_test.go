@@ -148,12 +148,7 @@ func TestLocatePackageRegion(t *testing.T) {
 
 	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
 		data := []byte(objJSON)
-		var newlines []int
-		for i, b := range data {
-			if b == '\n' {
-				newlines = append(newlines, i)
-			}
-		}
+		newlines := lineBreakOffsets(data)
 		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
 		_, _ = dec.ReadToken()
 		return dec, data, newlines
@@ -260,12 +255,7 @@ func TestLocatePackageRegion_Errors(t *testing.T) {
 
 	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
 		data := []byte(objJSON)
-		var newlines []int
-		for i, b := range data {
-			if b == '\n' {
-				newlines = append(newlines, i)
-			}
-		}
+		newlines := lineBreakOffsets(data)
 		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
 		_, _ = dec.ReadToken()
 		return dec, data, newlines
@@ -333,12 +323,7 @@ func TestParsePackageArray(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			data := []byte(tt.content)
-			var newlines []int
-			for i, b := range data {
-				if b == '\n' {
-					newlines = append(newlines, i)
-				}
-			}
+			newlines := lineBreakOffsets(data)
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
 			if err := parsePackageArray(dec, "packages", data, newlines, regs); err != nil {
@@ -378,12 +363,7 @@ func TestParsePackageArray_Errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			data := []byte(tt.content)
-			var newlines []int
-			for i, b := range data {
-				if b == '\n' {
-					newlines = append(newlines, i)
-				}
-			}
+			newlines := lineBreakOffsets(data)
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
 			if err := parsePackageArray(dec, "packages", data, newlines, regs); err == nil {
@@ -396,12 +376,38 @@ func TestParsePackageArray_Errors(t *testing.T) {
 func TestNewRegions(t *testing.T) {
 	t.Parallel()
 
+	const lock = `{
+"packages":[
+{"name": "vendor/pkg"}
+],
+"packages-dev":[]
+}`
+
 	tests := []struct {
 		name string
 		json string
 		key  string
 		want region
 	}{
+		{
+			"package_on_first_line",
+			`{"packages":[{"name":"vendor/pkg"}],
+"packages-dev":[]}`,
+			"vendor/pkg",
+			region{line: 1, startColumn: 2, endColumn: 34, hash: "4dd0d403b9e811d5:1"},
+		},
+		{
+			"cr",
+			strings.ReplaceAll(lock, "\n", "\r"),
+			"vendor/pkg",
+			region{line: 3, startColumn: 2, endColumn: 22, hash: "3fefb0725c485b62:1"},
+		},
+		{
+			"crlf",
+			strings.ReplaceAll(lock, "\n", "\r\n"),
+			"vendor/pkg",
+			region{line: 3, startColumn: 2, endColumn: 22, hash: "3fefb0725c485b62:1"},
+		},
 		{
 			"simple",
 			`{

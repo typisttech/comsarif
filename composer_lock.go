@@ -25,14 +25,7 @@ func newRegions(r io.Reader) (regions, error) {
 		return nil, fmt.Errorf("read composer.lock JSON: %v", err)
 	}
 
-	lineBreaks := make([]int, 0, bytes.Count(data, []byte("\n")))
-	for i, b := range data {
-		if b == '\n' {
-			lineBreaks = append(lineBreaks, i)
-		}
-	}
-
-	regs, err := parseRegions(data, lineBreaks)
+	regs, err := parseRegions(data, lineBreakOffsets(data))
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +42,17 @@ func newRegions(r io.Reader) (regions, error) {
 	}
 
 	return regs, nil
+}
+
+// lineBreakOffsets records the last byte of each LF, CRLF or lone CR.
+func lineBreakOffsets(data []byte) []int {
+	offsets := make([]int, 0, bytes.Count(data, []byte("\n")))
+	for i, b := range data {
+		if b == '\n' || (b == '\r' && (i+1 == len(data) || data[i+1] != '\n')) {
+			offsets = append(offsets, i)
+		}
+	}
+	return offsets
 }
 
 func parseRegions(data []byte, lineBreaks []int) (regions, error) {
@@ -163,7 +167,7 @@ func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int)
 		start = newlines[line-2] + 1
 	}
 	end := len(data)
-	if line > 1 && line-1 < len(newlines) {
+	if line-1 < len(newlines) {
 		end = newlines[line-1]
 	}
 

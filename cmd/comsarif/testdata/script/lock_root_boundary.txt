@@ -1,0 +1,28 @@
+# A valid lock inside the root is accepted.
+exec comsarif --audit audit.json --root project --lock project/composer.lock
+! stderr .
+findings
+! stdout .
+
+# The same valid lock outside the root is rejected.
+cp project/composer.lock outside.lock
+! exec comsarif --audit audit.json --root project --lock outside.lock
+! stdout .
+stderr 'open lock path'
+
+# Symlinks to a file within the root work; symlinks to outside do not.
+[symlink] symlink project/inside.lock -> composer.lock
+[symlink] exec comsarif --audit audit.json --root project --lock project/inside.lock
+[symlink] ! stderr .
+[symlink] findings
+[symlink] ! stdout .
+[symlink] symlink project/escape.lock -> ../outside.lock
+[symlink] ! exec comsarif --audit audit.json --root project --lock project/escape.lock
+[symlink] ! stdout .
+[symlink] stderr 'open lock path'
+
+-- audit.json --
+{"advisories":[],"abandoned":[]}
+
+-- project/composer.lock --
+{"packages":[],"packages-dev":[]}

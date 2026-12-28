@@ -1,0 +1,10 @@
+mkdir project
+! exec comsarif --audit audit.json --root project --lock outside.lock
+! stdout .
+stderr 'open lock path'
+
+-- audit.json --
+{"advisories":[],"abandoned":[]}
+
+-- outside.lock --
+{"packages":[],"packages-dev":[]}

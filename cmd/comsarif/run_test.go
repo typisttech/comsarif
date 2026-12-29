@@ -28,7 +28,8 @@ func TestRun(t *testing.T) {
 		{"version", []string{"--version"}, 0, "ComSARIF"},
 		{"short version", []string{"-v"}, 0, "ComSARIF"},
 		{"operational failure", []string{"--audit", "missing.json", "--lock", "composer.lock"}, 1, "open audit path"},
-		{"second help", []string{"--help"}, 0, "USAGE:"},
+		{"version with positional argument", []string{"--version", "unexpected"}, 0, "ComSARIF"},
+		{"version with invalid flag", []string{"--version", "--unknown"}, 2, "flag provided but not defined"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

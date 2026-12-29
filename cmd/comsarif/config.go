@@ -1,11 +1,9 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -63,75 +61,30 @@ type config struct {
 	auditPath string
 	lockPath  string
 	rootPath  string
+	version   bool
 }
 
-var (
-	errUsage   = errors.New("invalid usage")
-	errVersion = errors.New("version requested")
-)
-
-func parseFlags(args []string, stderr io.Writer) (config, error) {
-	var cfg config
-
-	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+func (cfg *config) flagSet(name string, stderr io.Writer) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
-	w := flags.Output()
-
 	flags.Usage = func() {
-		fmt.Fprintf(w, usage, args[0])
+		fmt.Fprintf(stderr, usage, name)
 
-		fmt.Fprint(w, "\nFLAGS:\n")
+		fmt.Fprint(stderr, "\nFLAGS:\n")
 		flags.PrintDefaults()
 
-		fmt.Fprintf(w, examples, args[0])
-		fmt.Fprint(w, ads)
+		fmt.Fprintf(stderr, examples, name)
+		fmt.Fprint(stderr, ads)
 	}
 
 	flags.StringVar(&cfg.auditPath, "audit", "", "path to Composer audit JSON")
 	flags.StringVar(&cfg.lockPath, "lock", "", "path to composer.lock")
 	flags.StringVar(&cfg.rootPath, "root", "", "path to repository root. Default to current directory")
+	flags.BoolVar(&cfg.version, "version", false, "Print version")
+	flags.BoolVar(&cfg.version, "v", false, "Print version")
 
-	var ver bool
-	flags.BoolVar(&ver, "version", false, "Print version")
-	flags.BoolVar(&ver, "v", false, "Print version")
-
-	if err := flags.Parse(args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return config{}, flag.ErrHelp
-		}
-		return config{}, errUsage
-	}
-
-	if ver {
-		printVersion(w)
-		return config{}, errVersion
-	}
-
-	if flags.NArg() != 0 {
-		fmt.Fprintf(w, "unexpected arguments: %s", strings.Join(flags.Args(), " "))
-		flags.Usage()
-		return config{}, errUsage
-	}
-	if cfg.auditPath == "" {
-		fmt.Fprint(w, "missing required --audit flag")
-		flags.Usage()
-		return config{}, errUsage
-	}
-	if cfg.lockPath == "" {
-		fmt.Fprint(w, "missing required --lock flag")
-		flags.Usage()
-		return config{}, errUsage
-	}
-	if cfg.rootPath == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return config{}, fmt.Errorf("error getting current working directory: %v", err)
-		}
-		cfg.rootPath = wd
-	}
-
-	return cfg, nil
+	return flags
 }
 
 func printVersion(w io.Writer) {

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/typisttech/comsarif"
 )
@@ -17,15 +18,42 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	cfg, err := parseFlags(args, stderr)
-	switch {
-	case errors.Is(err, flag.ErrHelp), errors.Is(err, errVersion):
-		return 0
-	case errors.Is(err, errUsage):
+	var cfg config
+	flags := cfg.flagSet(args[0], stderr)
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
-	case err != nil:
-		fmt.Fprintln(stderr, err)
-		return 1
+	}
+
+	if cfg.version {
+		printVersion(stderr)
+		return 0
+	}
+
+	if flags.NArg() != 0 {
+		fmt.Fprintf(stderr, "unexpected arguments: %s", strings.Join(flags.Args(), " "))
+		flags.Usage()
+		return 2
+	}
+	if cfg.auditPath == "" {
+		fmt.Fprint(stderr, "missing required --audit flag")
+		flags.Usage()
+		return 2
+	}
+	if cfg.lockPath == "" {
+		fmt.Fprint(stderr, "missing required --lock flag")
+		flags.Usage()
+		return 2
+	}
+	if cfg.rootPath == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stderr, "error getting current working directory: %v", err)
+			return 1
+		}
+		cfg.rootPath = wd
 	}
 
 	if err := generateReport(cfg, stdout); err != nil {

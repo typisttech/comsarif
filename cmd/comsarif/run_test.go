@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,7 +67,7 @@ func TestRun_Repeated(t *testing.T) {
 		); code != 0 {
 			t.Fatalf("exit code = %d: %s", code, stderr.String())
 		}
-		if stderr.Len() != 0 || !json.Valid(stdout.Bytes()) {
+		if stderr.Len() != 0 || !jsontext.Value(stdout.Bytes()).IsValid() {
 			t.Fatalf("invalid output: stdout %q, stderr %q", stdout.String(), stderr.String())
 		}
 	}

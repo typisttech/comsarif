@@ -65,10 +65,13 @@ type config struct {
 	rootPath  string
 }
 
-func mustParseFlags(args []string) config {
+var errUsage = errors.New("invalid usage")
+
+func parseFlags(args []string, stderr io.Writer) (config, error) {
 	var cfg config
 
-	flags := flag.NewFlagSet(args[0], flag.ExitOnError)
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
 
 	w := flags.Output()
 
@@ -90,43 +93,42 @@ func mustParseFlags(args []string) config {
 	flags.BoolVar(&ver, "version", false, "Print version")
 	flags.BoolVar(&ver, "v", false, "Print version")
 
-	// Ignore error because of flag.ExitOnError
-	err := flags.Parse(args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		flags.Usage()
-		os.Exit(0)
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return config{}, flag.ErrHelp
+		}
+		return config{}, errUsage
 	}
 
 	if ver {
 		printVersion(w)
-		os.Exit(0)
+		return config{}, flag.ErrHelp
 	}
 
 	if flags.NArg() != 0 {
 		fmt.Fprintf(w, "unexpected arguments: %s", strings.Join(flags.Args(), " "))
 		flags.Usage()
-		os.Exit(2)
+		return config{}, errUsage
 	}
 	if cfg.auditPath == "" {
 		fmt.Fprint(w, "missing required --audit flag")
 		flags.Usage()
-		os.Exit(2)
+		return config{}, errUsage
 	}
 	if cfg.lockPath == "" {
 		fmt.Fprint(w, "missing required --lock flag")
 		flags.Usage()
-		os.Exit(2)
+		return config{}, errUsage
 	}
 	if cfg.rootPath == "" {
 		wd, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintf(w, "error getting current working directory: %v", err)
-			os.Exit(1)
+			return config{}, fmt.Errorf("error getting current working directory: %v", err)
 		}
 		cfg.rootPath = wd
 	}
 
-	return cfg
+	return cfg, nil
 }
 
 func printVersion(w io.Writer) {

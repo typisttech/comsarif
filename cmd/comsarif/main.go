@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/url"
@@ -11,16 +13,29 @@ import (
 )
 
 func main() {
-	err := run(os.Args, os.Stdout)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout io.Writer) error {
-	cfg := mustParseFlags(args)
+func run(args []string, stdout, stderr io.Writer) int {
+	cfg, err := parseFlags(args, stderr)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.Is(err, errUsage):
+		return 2
+	case err != nil:
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 
+	if err := generateReport(cfg, stdout); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func generateReport(cfg config, stdout io.Writer) error {
 	auditPath, err := filepath.Abs(cfg.auditPath)
 	if err != nil {
 		return fmt.Errorf("normalize audit path %q to absolute: %v", cfg.auditPath, err)

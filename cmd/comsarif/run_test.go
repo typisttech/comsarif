@@ -50,15 +50,19 @@ func TestRun_Repeated(t *testing.T) {
 	dir := t.TempDir()
 	// Explicit root and paths keep both invocations independent of cwd.
 	audit, lock := filepath.Join(dir, "audit.json"), filepath.Join(dir, "composer.lock")
-	if err := os.WriteFile(audit, []byte(`{"advisories":[],"abandoned":[]}`), 0600); err != nil {
+	if err := os.WriteFile(audit, []byte(`{"advisories":[],"abandoned":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(lock, []byte(`{"packages":[],"packages-dev":[]}`), 0600); err != nil {
+	if err := os.WriteFile(lock, []byte(`{"packages":[],"packages-dev":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"comsarif", "--audit", audit, "--lock", lock, "--root", dir}, &stdout, &stderr); code != 0 {
+		if code := run(
+			[]string{"comsarif", "--audit", audit, "--lock", lock, "--root", dir},
+			&stdout,
+			&stderr,
+		); code != 0 {
 			t.Fatalf("exit code = %d: %s", code, stderr.String())
 		}
 		if stderr.Len() != 0 || !json.Valid(stdout.Bytes()) {

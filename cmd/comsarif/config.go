@@ -65,7 +65,10 @@ type config struct {
 	rootPath  string
 }
 
-var errUsage = errors.New("invalid usage")
+var (
+	errUsage   = errors.New("invalid usage")
+	errVersion = errors.New("version requested")
+)
 
 func parseFlags(args []string, stderr io.Writer) (config, error) {
 	var cfg config
@@ -102,7 +105,7 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 
 	if ver {
 		printVersion(w)
-		return config{}, flag.ErrHelp
+		return config{}, errVersion
 	}
 
 	if flags.NArg() != 0 {

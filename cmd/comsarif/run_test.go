@@ -22,6 +22,8 @@ func TestRun(t *testing.T) {
 		{"missing lock", []string{"--audit", "audit.json"}, 2, "missing required --lock flag"},
 		{"extra argument", []string{"--audit", "audit.json", "--lock", "composer.lock", "extra"}, 2, "unexpected arguments: extra"},
 		{"unknown flag", []string{"--unknown"}, 2, "flag provided but not defined"},
+		{"missing flag value", []string{"--audit"}, 2, "flag needs an argument"},
+		{"invalid boolean flag", []string{"--version=invalid"}, 2, "invalid boolean value"},
 		{"help", []string{"--help"}, 0, "USAGE:"},
 		{"version", []string{"--version"}, 0, "ComSARIF"},
 		{"short version", []string{"-v"}, 0, "ComSARIF"},

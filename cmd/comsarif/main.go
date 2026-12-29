@@ -19,7 +19,15 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	var cfg config
-	flags := cfg.flagSet(args[0], stderr)
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = flagUsage(flags)
+	flags.StringVar(&cfg.auditPath, "audit", "", "path to Composer audit JSON")
+	flags.StringVar(&cfg.lockPath, "lock", "", "path to composer.lock")
+	flags.StringVar(&cfg.rootPath, "root", "", "path to repository root. Default to current directory")
+	showVersion := flags.Bool("version", false, "Print version")
+	flags.BoolVar(showVersion, "v", false, "Print version")
+
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -27,7 +35,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if cfg.version {
+	if *showVersion {
 		printVersion(stderr)
 		return 0
 	}

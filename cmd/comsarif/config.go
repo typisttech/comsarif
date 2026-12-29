@@ -61,30 +61,19 @@ type config struct {
 	auditPath string
 	lockPath  string
 	rootPath  string
-	version   bool
 }
 
-func (cfg *config) flagSet(name string, stderr io.Writer) *flag.FlagSet {
-	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	flags.SetOutput(stderr)
+func flagUsage(flags *flag.FlagSet) func() {
+	w := flags.Output()
+	return func() {
+		fmt.Fprintf(w, usage, flags.Name())
 
-	flags.Usage = func() {
-		fmt.Fprintf(stderr, usage, name)
-
-		fmt.Fprint(stderr, "\nFLAGS:\n")
+		fmt.Fprint(w, "\nFLAGS:\n")
 		flags.PrintDefaults()
 
-		fmt.Fprintf(stderr, examples, name)
-		fmt.Fprint(stderr, ads)
+		fmt.Fprintf(w, examples, flags.Name())
+		fmt.Fprint(w, ads)
 	}
-
-	flags.StringVar(&cfg.auditPath, "audit", "", "path to Composer audit JSON")
-	flags.StringVar(&cfg.lockPath, "lock", "", "path to composer.lock")
-	flags.StringVar(&cfg.rootPath, "root", "", "path to repository root. Default to current directory")
-	flags.BoolVar(&cfg.version, "version", false, "Print version")
-	flags.BoolVar(&cfg.version, "v", false, "Print version")
-
-	return flags
 }
 
 func printVersion(w io.Writer) {

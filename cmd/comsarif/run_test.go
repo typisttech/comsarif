@@ -51,7 +51,6 @@ func TestRun(t *testing.T) {
 func TestRun_Repeated(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	// Explicit root and paths keep both invocations independent of cwd.
 	audit, lock := filepath.Join(dir, "audit.json"), filepath.Join(dir, "composer.lock")
 	if err := os.WriteFile(audit, []byte(`{"advisories":[],"abandoned":[]}`), 0o600); err != nil {
 		t.Fatal(err)

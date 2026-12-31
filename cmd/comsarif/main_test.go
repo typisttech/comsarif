@@ -49,6 +49,9 @@ func findings(ts *testscript.TestScript, neg bool, args []string) {
 	if report.Runs[0] == nil {
 		ts.Fatalf("missing runs[0]")
 	}
+	if kind := report.Runs[0].ColumnKind; kind == nil || *kind != "utf16CodeUnits" {
+		ts.Fatalf("missing or invalid runs[0].columnKind; want utf16CodeUnits")
+	}
 	if report.Runs[0].Results == nil {
 		ts.Fatalf("missing SARIF results array")
 	}

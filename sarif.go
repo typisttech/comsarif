@@ -34,6 +34,7 @@ func NewReport(auditJSON, composerLockJSON io.Reader, rootURI, lockURI string) (
 
 	run := sarif.NewRunWithInformationURI("composer", "https://getcomposer.org/doc/03-cli.md#audit").
 		AddInvocation(inv).
+		WithColumnKind("utf16CodeUnits").
 		WithResults(results)
 	run.Tool.Driver.WithRules(rules)
 

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 type regions map[string]region
@@ -25,7 +27,7 @@ func newRegions(r io.Reader) (regions, error) {
 		return nil, fmt.Errorf("read composer.lock JSON: %v", err)
 	}
 
-	regs, err := parseRegions(data, lineBreakOffsets(data))
+	regs, err := parseRegions(data)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +57,8 @@ func lineBreakOffsets(data []byte) []int {
 	return offsets
 }
 
-func parseRegions(data []byte, lineBreaks []int) (regions, error) {
+func parseRegions(data []byte) (regions, error) {
+	lines := newLineRegions(data)
 	decoder := jsontext.NewDecoder(bytes.NewReader(data))
 	if err := expectDelim(decoder, '{'); err != nil {
 		return nil, fmt.Errorf("parse composer.lock: %v", err)
@@ -71,7 +74,7 @@ func parseRegions(data []byte, lineBreaks []int) (regions, error) {
 
 		switch field {
 		case "packages", "packages-dev":
-			if err = parsePackageArray(decoder, field, data, lineBreaks, regs); err != nil {
+			if err = parsePackageArray(decoder, field, &lines, regs); err != nil {
 				return nil, fmt.Errorf("parse composer.lock: %w", err)
 			}
 			seen[field] = true
@@ -99,7 +102,7 @@ func parseRegions(data []byte, lineBreaks []int) (regions, error) {
 	return regs, nil
 }
 
-func parsePackageArray(decoder *jsontext.Decoder, field string, data []byte, newlines []int, regions regions) error {
+func parsePackageArray(decoder *jsontext.Decoder, field string, lines *lineRegions, regions regions) error {
 	if err := expectDelim(decoder, '['); err != nil {
 		return fmt.Errorf("%s: %w", field, err)
 	}
@@ -109,7 +112,7 @@ func parsePackageArray(decoder *jsontext.Decoder, field string, data []byte, new
 			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
 
-		pkg, reg, err := locatePackageRegion(decoder, data, newlines)
+		pkg, reg, err := locatePackageRegion(decoder, lines)
 		if err != nil {
 			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
@@ -128,7 +131,7 @@ func parsePackageArray(decoder *jsontext.Decoder, field string, data []byte, new
 	return expectDelim(decoder, ']')
 }
 
-func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int) (string, region, error) {
+func locatePackageRegion(decoder *jsontext.Decoder, lines *lineRegions) (string, region, error) {
 	var name string
 	var offset int64
 
@@ -160,28 +163,65 @@ func locatePackageRegion(decoder *jsontext.Decoder, data []byte, newlines []int)
 		return "", region{}, errors.New("package object missing name")
 	}
 
-	line := sort.SearchInts(newlines, int(offset)) + 1
+	reg, err := lines.regionAt(int(offset))
+	return name, reg, err
+}
+
+type lineRegions struct {
+	data   []byte
+	breaks []int
+	last   region
+}
+
+func newLineRegions(data []byte) lineRegions {
+	return lineRegions{data: data, breaks: lineBreakOffsets(data)}
+}
+
+func (l *lineRegions) regionAt(offset int) (region, error) {
+	line := sort.SearchInts(l.breaks, offset) + 1
+	// Package offsets are read in file order, so only the latest line can repeat.
+	if line == l.last.line {
+		return l.last, nil
+	}
 
 	start := 0
 	if line > 1 {
-		start = newlines[line-2] + 1
+		start = l.breaks[line-2] + 1
 	}
-	end := len(data)
-	if line-1 < len(newlines) {
-		end = newlines[line-1]
+	end := len(l.data)
+	if line-1 < len(l.breaks) {
+		end = l.breaks[line-1]
 	}
 
-	lineData := data[start:end]
-	startColumn := bytes.IndexByte(lineData, '"') + 1
-	endColumn := bytes.LastIndexByte(lineData, '"') + 2
+	lineData := l.data[start:end]
+	before, _, ok := bytes.Cut(lineData, []byte{'"'})
+	if !ok {
+		return region{}, errors.New("package name line missing quotes")
+	}
+	lastQuote := bytes.LastIndexByte(lineData, '"')
 
-	r := region{
+	l.last = region{
 		line:        line,
-		startColumn: startColumn,
-		endColumn:   endColumn,
+		startColumn: utf16Column(before),
+		endColumn:   utf16Column(lineData[:lastQuote+1]),
 	}
+	return l.last, nil
+}
 
-	return name, r, nil
+// utf16Column returns the one-based column after the given source prefix.
+func utf16Column(prefix []byte) int {
+	column := 1
+	for len(prefix) > 0 {
+		if prefix[0] < utf8.RuneSelf {
+			column++
+			prefix = prefix[1:]
+			continue
+		}
+		r, size := utf8.DecodeRune(prefix)
+		column += utf16.RuneLen(r)
+		prefix = prefix[size:]
+	}
+	return column
 }
 
 func expectDelim(decoder *jsontext.Decoder, want jsontext.Kind) error {

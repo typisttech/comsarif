@@ -146,12 +146,11 @@ func TestNextJSONString_Errors(t *testing.T) {
 func TestLocatePackageRegion(t *testing.T) {
 	t.Parallel()
 
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
-		data := []byte(objJSON)
-		newlines := lineBreakOffsets(data)
+	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, lineRegions) {
+		lines := newLineRegions([]byte(objJSON))
 		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
 		_, _ = dec.ReadToken()
-		return dec, data, newlines
+		return dec, lines
 	}
 
 	tests := []struct {
@@ -161,6 +160,24 @@ func TestLocatePackageRegion(t *testing.T) {
 		wantReg region
 	}{
 		{"name_only_field", `{"name":"vendor/pkg"}`, "vendor/pkg", region{line: 1, startColumn: 2, endColumn: 21}},
+		{
+			"bmp_description_before_name",
+			`{"description":"日本語","name":"vendor/pkg"}`,
+			"vendor/pkg",
+			region{line: 1, startColumn: 2, endColumn: 41},
+		},
+		{
+			"supplementary_description_after_name",
+			`{"name":"vendor/pkg","description":"😀😀😀"}`,
+			"vendor/pkg",
+			region{line: 1, startColumn: 2, endColumn: 44},
+		},
+		{
+			"escaped_unicode_is_source_text",
+			`{"description":"\u65e5\ud83d\ude00","name":"vendor/pkg"}`,
+			"vendor/pkg",
+			region{line: 1, startColumn: 2, endColumn: 56},
+		},
 		{
 			"name_after_other_fields",
 			`{"version":"1.0","name":"vendor/pkg"}`,
@@ -235,8 +252,8 @@ func TestLocatePackageRegion(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dec, data, newlines := makeDecoderInObject(tt.json)
-			pkg, reg, err := locatePackageRegion(dec, data, newlines)
+			dec, lines := makeDecoderInObject(tt.json)
+			pkg, reg, err := locatePackageRegion(dec, &lines)
 			if err != nil {
 				t.Fatalf("locatePackageRegion() unexpected error: %v", err)
 			}
@@ -253,12 +270,11 @@ func TestLocatePackageRegion(t *testing.T) {
 func TestLocatePackageRegion_Errors(t *testing.T) {
 	t.Parallel()
 
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, []byte, []int) {
-		data := []byte(objJSON)
-		newlines := lineBreakOffsets(data)
+	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, lineRegions) {
+		lines := newLineRegions([]byte(objJSON))
 		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
 		_, _ = dec.ReadToken()
-		return dec, data, newlines
+		return dec, lines
 	}
 
 	tests := []struct {
@@ -282,8 +298,8 @@ func TestLocatePackageRegion_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dec, data, newlines := makeDecoderInObject(tt.json)
-			_, _, err := locatePackageRegion(dec, data, newlines)
+			dec, lines := makeDecoderInObject(tt.json)
+			_, _, err := locatePackageRegion(dec, &lines)
 			if err == nil {
 				t.Fatal("locatePackageRegion() unexpected success")
 			}
@@ -322,11 +338,10 @@ func TestParsePackageArray(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data := []byte(tt.content)
-			newlines := lineBreakOffsets(data)
+			lines := newLineRegions([]byte(tt.content))
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
-			if err := parsePackageArray(dec, "packages", data, newlines, regs); err != nil {
+			if err := parsePackageArray(dec, "packages", &lines, regs); err != nil {
 				t.Fatalf("parsePackageArray() unexpected error: %v", err)
 			}
 			opts := cmp.Options{
@@ -362,11 +377,10 @@ func TestParsePackageArray_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			data := []byte(tt.content)
-			newlines := lineBreakOffsets(data)
+			lines := newLineRegions([]byte(tt.content))
 			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
 			regs := make(regions)
-			if err := parsePackageArray(dec, "packages", data, newlines, regs); err == nil {
+			if err := parsePackageArray(dec, "packages", &lines, regs); err == nil {
 				t.Fatal("parsePackageArray() unexpected success")
 			}
 		})
@@ -598,5 +612,30 @@ func TestNewRegions_Errors(t *testing.T) {
 				t.Fatal("newRegions() unexpected success")
 			}
 		})
+	}
+}
+
+func TestNewRegions_SharedLines(t *testing.T) {
+	t.Parallel()
+
+	const lock = `  {"extra":"😀","packages":[{"name":"vendor/one","description":"日本語"},` +
+		`{"name":"vendor/two"}],"packages-dev":[{"name":"vendor/dev"},` + "\r\n" +
+		`    {"name":"vendor/next","description":"\u65e5"},` + "\r" +
+		`{"name":"vendor/last","description":"😀"}]}` + "\n"
+
+	firstLine := region{line: 1, startColumn: 4, endColumn: 130, hash: "3d26d5f8f733d009:1"}
+	want := regions{
+		"vendor/one":  firstLine,
+		"vendor/two":  firstLine,
+		"vendor/dev":  firstLine,
+		"vendor/next": {line: 2, startColumn: 6, endColumn: 49, hash: "455bae3fdbc3f16b:1"},
+		"vendor/last": {line: 3, startColumn: 2, endColumn: 41, hash: "aaf94060c6e7d5aa:1"},
+	}
+	got, err := newRegions(strings.NewReader(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(region{})); diff != "" {
+		t.Errorf("regions (-want +got):\n%s", diff)
 	}
 }

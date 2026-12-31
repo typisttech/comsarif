@@ -2,6 +2,7 @@ package comsarif
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,32 @@ func BenchmarkMalformedLock(b *testing.B) {
 			for b.Loop() {
 				if _, err := newRegions(strings.NewReader(lock)); err == nil {
 					b.Fatal("accepted a package without a name")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkMinifiedLock(b *testing.B) {
+	for _, n := range []int{100, 1000, 10000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			var lock strings.Builder
+			lock.WriteString(`{"packages":[`)
+			for i := range n {
+				if i > 0 {
+					lock.WriteByte(',')
+				}
+				fmt.Fprintf(
+					&lock,
+					`{"name":"vendor/pkg%d","version":"1.0.0","description":"日本語 😀","require":{"php":"^8.2"}}`,
+					i,
+				)
+			}
+			lock.WriteString(`],"packages-dev":[]}`)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := newRegions(strings.NewReader(lock.String())); err != nil {
+					b.Fatal(err)
 				}
 			}
 		})

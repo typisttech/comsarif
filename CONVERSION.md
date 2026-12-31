@@ -98,6 +98,10 @@ Each result keeps its record's message and the locked package's location
 and fingerprint. Identical records produce identical results. Results
 carry no custom advisory properties.
 
+Location columns are one-based UTF-16 code units in the original lock file
+text, with an exclusive end column. The SARIF run declares
+`columnKind: utf16CodeUnits`.
+
 ### Shared advisory rule metadata
 
 Derive the following values independently of input order. Preserve existing

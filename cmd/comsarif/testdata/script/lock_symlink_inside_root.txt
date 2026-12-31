@@ -1,0 +1,12 @@
+[!symlink] skip
+symlink project/inside.lock -> composer.lock
+exec comsarif --audit audit.json --root project --lock project/inside.lock
+! stderr .
+findings
+! stdout .
+
+-- audit.json --
+{"advisories":[],"abandoned":[]}
+
+-- project/composer.lock --
+{"packages":[],"packages-dev":[]}

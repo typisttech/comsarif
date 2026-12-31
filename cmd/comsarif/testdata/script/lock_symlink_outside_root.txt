@@ -1,0 +1,12 @@
+[!symlink] skip
+mkdir project
+symlink project/escape.lock -> ../outside.lock
+! exec comsarif --audit audit.json --root project --lock project/escape.lock
+! stdout .
+stderr 'open lock path'
+
+-- audit.json --
+{"advisories":[],"abandoned":[]}
+
+-- outside.lock --
+{"packages":[],"packages-dev":[]}

@@ -1,26 +1,77 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/typisttech/comsarif"
 )
 
 func main() {
-	err := run(os.Args, os.Stdout)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout io.Writer) error {
-	cfg := mustParseFlags(args)
+func run(args []string, stdout, stderr io.Writer) int {
+	var cfg config
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = flagUsage(flags)
+	flags.StringVar(&cfg.auditPath, "audit", "", "path to Composer audit JSON")
+	flags.StringVar(&cfg.lockPath, "lock", "", "path to composer.lock")
+	flags.StringVar(&cfg.rootPath, "root", "", "path to repository root. Default to current directory")
+	showVersion := flags.Bool("version", false, "Print version")
+	flags.BoolVar(showVersion, "v", false, "Print version")
 
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	if *showVersion {
+		printVersion(stderr)
+		return 0
+	}
+
+	if flags.NArg() != 0 {
+		fmt.Fprintf(stderr, "unexpected arguments: %s", strings.Join(flags.Args(), " "))
+		flags.Usage()
+		return 2
+	}
+	if cfg.auditPath == "" {
+		fmt.Fprint(stderr, "missing required --audit flag")
+		flags.Usage()
+		return 2
+	}
+	if cfg.lockPath == "" {
+		fmt.Fprint(stderr, "missing required --lock flag")
+		flags.Usage()
+		return 2
+	}
+	if cfg.rootPath == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stderr, "error getting current working directory: %v", err)
+			return 1
+		}
+		cfg.rootPath = wd
+	}
+
+	if err := generateReport(cfg, stdout); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func generateReport(cfg config, stdout io.Writer) error {
 	auditPath, err := filepath.Abs(cfg.auditPath)
 	if err != nil {
 		return fmt.Errorf("normalize audit path %q to absolute: %v", cfg.auditPath, err)

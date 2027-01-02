@@ -1,11 +1,9 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -65,68 +63,17 @@ type config struct {
 	rootPath  string
 }
 
-func mustParseFlags(args []string) config {
-	var cfg config
-
-	flags := flag.NewFlagSet(args[0], flag.ExitOnError)
-
+func flagUsage(flags *flag.FlagSet) func() {
 	w := flags.Output()
-
-	flags.Usage = func() {
-		fmt.Fprintf(w, usage, args[0])
+	return func() {
+		fmt.Fprintf(w, usage, flags.Name())
 
 		fmt.Fprint(w, "\nFLAGS:\n")
 		flags.PrintDefaults()
 
-		fmt.Fprintf(w, examples, args[0])
+		fmt.Fprintf(w, examples, flags.Name())
 		fmt.Fprint(w, ads)
 	}
-
-	flags.StringVar(&cfg.auditPath, "audit", "", "path to Composer audit JSON")
-	flags.StringVar(&cfg.lockPath, "lock", "", "path to composer.lock")
-	flags.StringVar(&cfg.rootPath, "root", "", "path to repository root. Default to current directory")
-
-	var ver bool
-	flags.BoolVar(&ver, "version", false, "Print version")
-	flags.BoolVar(&ver, "v", false, "Print version")
-
-	// Ignore error because of flag.ExitOnError
-	err := flags.Parse(args[1:])
-	if errors.Is(err, flag.ErrHelp) {
-		flags.Usage()
-		os.Exit(0)
-	}
-
-	if ver {
-		printVersion(w)
-		os.Exit(0)
-	}
-
-	if flags.NArg() != 0 {
-		fmt.Fprintf(w, "unexpected arguments: %s", strings.Join(flags.Args(), " "))
-		flags.Usage()
-		os.Exit(2)
-	}
-	if cfg.auditPath == "" {
-		fmt.Fprint(w, "missing required --audit flag")
-		flags.Usage()
-		os.Exit(2)
-	}
-	if cfg.lockPath == "" {
-		fmt.Fprint(w, "missing required --lock flag")
-		flags.Usage()
-		os.Exit(2)
-	}
-	if cfg.rootPath == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintf(w, "error getting current working directory: %v", err)
-			os.Exit(1)
-		}
-		cfg.rootPath = wd
-	}
-
-	return cfg
 }
 
 func printVersion(w io.Writer) {

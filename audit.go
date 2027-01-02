@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -260,7 +259,7 @@ func (as *rawAdvisories) normalize() ([]advisory, error) {
 	for _, raws := range m {
 		count += len(raws)
 	}
-	advs := slices.Grow([]advisory(nil), count)
+	advs := make([]advisory, 0, count)
 	for pkg, raws := range m {
 		if err := validatePackageName(pkg); err != nil {
 			return nil, fmt.Errorf("package name %q: %w", pkg, err)

@@ -735,12 +735,12 @@ func TestRawAdvisories_normalize(t *testing.T) {
 		{
 			"empty_map",
 			rawAdvisories{},
-			nil,
+			[]advisory{},
 		},
 		{
 			"single_package_no_advisories",
 			rawAdvisories{"vendor/pkg": {}},
-			nil,
+			[]advisory{},
 		},
 		{
 			"valid_single_advisory",

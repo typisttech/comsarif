@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -143,15 +144,8 @@ func TestNextJSONString_Errors(t *testing.T) {
 	}
 }
 
-func TestLocatePackageRegion(t *testing.T) {
+func TestLocatePackageName(t *testing.T) {
 	t.Parallel()
-
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, lineRegions) {
-		lines := newLineRegions([]byte(objJSON))
-		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
-		_, _ = dec.ReadToken()
-		return dec, lines
-	}
 
 	tests := []struct {
 		name    string
@@ -252,30 +246,30 @@ func TestLocatePackageRegion(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dec, lines := makeDecoderInObject(tt.json)
-			pkg, reg, err := locatePackageRegion(dec, &lines)
-			if err != nil {
-				t.Fatalf("locatePackageRegion() unexpected error: %v", err)
+			dec := newDecoder(tt.json)
+			if err := expectDelim(dec, '{'); err != nil {
+				t.Fatal(err)
 			}
+			pkg, offset, err := locatePackageName(dec)
+			if err != nil {
+				t.Fatalf("locatePackageName() unexpected error: %v", err)
+			}
+			data := []byte(tt.json)
+			breaks := lineBreakOffsets(data)
+			line, _ := slices.BinarySearch(breaks, offset)
+			reg := regionAt(data, breaks, line+1)
 			if pkg != tt.want {
-				t.Errorf("locatePackageRegion() = %q, want %q", pkg, tt.want)
+				t.Errorf("locatePackageName() = %q, want %q", pkg, tt.want)
 			}
 			if diff := cmp.Diff(tt.wantReg, reg, cmp.AllowUnexported(region{})); diff != "" {
-				t.Errorf("locatePackageRegion() mismatch (-want +got):\n%s", diff)
+				t.Errorf("locatePackageName() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestLocatePackageRegion_Errors(t *testing.T) {
+func TestLocatePackageName_Errors(t *testing.T) {
 	t.Parallel()
-
-	makeDecoderInObject := func(objJSON string) (*jsontext.Decoder, lineRegions) {
-		lines := newLineRegions([]byte(objJSON))
-		dec := jsontext.NewDecoder(strings.NewReader(objJSON))
-		_, _ = dec.ReadToken()
-		return dec, lines
-	}
 
 	tests := []struct {
 		name string
@@ -298,10 +292,13 @@ func TestLocatePackageRegion_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			dec, lines := makeDecoderInObject(tt.json)
-			_, _, err := locatePackageRegion(dec, &lines)
+			dec := newDecoder(tt.json)
+			if err := expectDelim(dec, '{'); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := locatePackageName(dec)
 			if err == nil {
-				t.Fatal("locatePackageRegion() unexpected success")
+				t.Fatal("locatePackageName() unexpected success")
 			}
 		})
 	}
@@ -338,17 +335,16 @@ func TestParsePackageArray(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lines := newLineRegions([]byte(tt.content))
-			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
-			regs := make(regions)
-			if err := parsePackageArray(dec, "packages", &lines, regs); err != nil {
+			dec := newDecoder(tt.content)
+			index := &packageIndex{seen: make(map[string]bool)}
+			if err := parsePackageArray(dec, "packages", index); err != nil {
 				t.Fatalf("parsePackageArray() unexpected error: %v", err)
 			}
 			opts := cmp.Options{
 				cmpopts.SortSlices(func(a, b string) bool { return a < b }),
 				cmpopts.EquateEmpty(),
 			}
-			if diff := cmp.Diff(tt.wantRegionKeys, slices.Sorted(maps.Keys(regs)), opts); diff != "" {
+			if diff := cmp.Diff(tt.wantRegionKeys, slices.Sorted(maps.Keys(index.seen)), opts); diff != "" {
 				t.Errorf("parsePackageArray() keys mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -377,10 +373,9 @@ func TestParsePackageArray_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			lines := newLineRegions([]byte(tt.content))
-			dec := jsontext.NewDecoder(strings.NewReader(tt.content))
-			regs := make(regions)
-			if err := parsePackageArray(dec, "packages", &lines, regs); err == nil {
+			dec := newDecoder(tt.content)
+			index := &packageIndex{seen: make(map[string]bool)}
+			if err := parsePackageArray(dec, "packages", index); err == nil {
 				t.Fatal("parsePackageArray() unexpected success")
 			}
 		})
@@ -487,7 +482,7 @@ func TestNewRegions(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			regs, err := newRegions(strings.NewReader(tt.json))
+			regs, err := newRegions(strings.NewReader(tt.json), nil)
 			if err != nil {
 				t.Fatalf("newRegions() unexpected error: %v", err)
 			}
@@ -562,7 +557,7 @@ func TestNewRegions_Keys(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newRegions(strings.NewReader(tt.json))
+			got, err := newRegions(strings.NewReader(tt.json), nil)
 			if err != nil {
 				t.Fatalf("newRegions() unexpected error: %v", err)
 			}
@@ -607,7 +602,7 @@ func TestNewRegions_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := newRegions(strings.NewReader(tt.json))
+			_, err := newRegions(strings.NewReader(tt.json), nil)
 			if err == nil {
 				t.Fatal("newRegions() unexpected success")
 			}
@@ -631,11 +626,55 @@ func TestNewRegions_SharedLines(t *testing.T) {
 		"vendor/next": {line: 2, startColumn: 6, endColumn: 49, hash: "455bae3fdbc3f16b:1"},
 		"vendor/last": {line: 3, startColumn: 2, endColumn: 41, hash: "aaf94060c6e7d5aa:1"},
 	}
-	got, err := newRegions(strings.NewReader(lock))
+	got, err := newRegions(strings.NewReader(lock), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if diff := cmp.Diff(want, got, cmp.AllowUnexported(region{})); diff != "" {
 		t.Errorf("regions (-want +got):\n%s", diff)
+	}
+}
+
+func TestNewRegions_SelectedPackages(t *testing.T) {
+	t.Parallel()
+
+	// The first two lines of package data have identical fingerprint
+	// windows. The first occurrence counts even though it has no finding.
+	prefix := `{"description":"` + strings.Repeat("x", 100) + `","name":"vendor/`
+	lock := "{\"packages\":[\r\n" + prefix + "other\"},\r" + prefix + "pkg\"},\n" +
+		`{"n\u0061me":"Vendor/Next"}` + strings.Repeat("\n", 150) +
+		`],"packages-dev":[{"name":"vendor/last"}]}`
+	all, err := newRegions(strings.NewReader(lock), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(all["vendor/pkg"].hash, ":2") {
+		t.Fatalf("expected second occurrence, got %q", all["vendor/pkg"].hash)
+	}
+	want := regions{"vendor/pkg": all["vendor/pkg"], "vendor/next": all["vendor/next"]}
+	wanted := map[string]bool{"vendor/pkg": true, "vendor/next": true}
+	got, err := newRegions(iotest.OneByteReader(strings.NewReader(lock)), wanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(region{})); diff != "" {
+		t.Errorf("selected regions (-want +got):\n%s", diff)
+	}
+
+	duplicate := strings.Replace(lock, "vendor/last", "VENDOR/other", 1)
+	if _, err := newRegions(iotest.OneByteReader(strings.NewReader(duplicate)), wanted); err == nil {
+		t.Error("accepted a duplicate after the last requested package")
+	}
+}
+
+func TestNewRegions_StopsAtInvalidPackage(t *testing.T) {
+	t.Parallel()
+
+	r := strings.NewReader(`{"packages":[{},` + strings.Repeat(`{},`, 10000) + `{}],"packages-dev":[]}`)
+	if _, err := newRegions(r, nil); err == nil {
+		t.Fatal("accepted a package without a name")
+	}
+	if r.Len() == 0 {
+		t.Error("read the entire lock after the first invalid package")
 	}
 }

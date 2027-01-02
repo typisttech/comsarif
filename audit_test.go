@@ -1,6 +1,7 @@
 package comsarif
 
 import (
+	"encoding/json/v2"
 	"strings"
 	"testing"
 
@@ -622,7 +623,7 @@ func TestUnmarshalJSONObjectOrEmptyArray(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var dst map[string]string
-			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), &dst)
+			err := unmarshalJSONObjectOrEmptyArray(newDecoder(tt.json), &dst)
 			if err != nil {
 				t.Fatalf("unmarshalJSONObjectOrEmptyArray() unexpected error: %v", err)
 			}
@@ -651,7 +652,7 @@ func TestUnmarshalJSONObjectOrEmptyArray_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var dst map[string]string
-			err := unmarshalJSONObjectOrEmptyArray([]byte(tt.json), &dst)
+			err := unmarshalJSONObjectOrEmptyArray(newDecoder(tt.json), &dst)
 			if err == nil {
 				t.Errorf("unmarshalJSONObjectOrEmptyArray() unexpected success")
 			}
@@ -659,7 +660,7 @@ func TestUnmarshalJSONObjectOrEmptyArray_Error(t *testing.T) {
 	}
 }
 
-func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
+func TestRawAdvisories_UnmarshalJSONFrom(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -686,18 +687,18 @@ func TestRawAdvisories_UnmarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got rawAdvisories
-			err := got.UnmarshalJSON([]byte(tt.json))
+			err := json.Unmarshal([]byte(tt.json), &got)
 			if err != nil {
-				t.Fatalf("UnmarshalJSON() unexpected error: %v", err)
+				t.Fatalf("UnmarshalJSONFrom() unexpected error: %v", err)
 			}
 			if diff := cmp.Diff(map[string][]rawAdvisory(tt.want), map[string][]rawAdvisory(got)); diff != "" {
-				t.Errorf("UnmarshalJSON() mismatch (-want +got):\n%s", diff)
+				t.Errorf("UnmarshalJSONFrom() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAdvisories_UnmarshalJSONFrom_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -715,9 +716,9 @@ func TestRawAdvisories_UnmarshalJSON_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got rawAdvisories
-			err := got.UnmarshalJSON([]byte(tt.json))
+			err := json.Unmarshal([]byte(tt.json), &got)
 			if err == nil {
-				t.Errorf("UnmarshalJSON() unexpected success")
+				t.Errorf("UnmarshalJSONFrom() unexpected success")
 			}
 		})
 	}
@@ -734,12 +735,12 @@ func TestRawAdvisories_normalize(t *testing.T) {
 		{
 			"empty_map",
 			rawAdvisories{},
-			nil,
+			[]advisory{},
 		},
 		{
 			"single_package_no_advisories",
 			rawAdvisories{"vendor/pkg": {}},
-			nil,
+			[]advisory{},
 		},
 		{
 			"valid_single_advisory",
@@ -1177,7 +1178,7 @@ func TestRawAdvisorySource_normalize(t *testing.T) {
 	}
 }
 
-func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
+func TestRawAbandonments_UnmarshalJSONFrom(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1196,18 +1197,18 @@ func TestRawAbandonments_UnmarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got rawAbandonments
-			err := got.UnmarshalJSON([]byte(tt.json))
+			err := json.Unmarshal([]byte(tt.json), &got)
 			if err != nil {
-				t.Fatalf("UnmarshalJSON() unexpected error: %v", err)
+				t.Fatalf("UnmarshalJSONFrom() unexpected error: %v", err)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("UnmarshalJSON() mismatch (-want +got):\n%s", diff)
+				t.Errorf("UnmarshalJSONFrom() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
+func TestRawAbandonments_UnmarshalJSONFrom_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1225,9 +1226,9 @@ func TestRawAbandonments_UnmarshalJSON_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got rawAbandonments
-			err := got.UnmarshalJSON([]byte(tt.json))
+			err := json.Unmarshal([]byte(tt.json), &got)
 			if err == nil {
-				t.Errorf("UnmarshalJSON() unexpected success")
+				t.Errorf("UnmarshalJSONFrom() unexpected success")
 			}
 		})
 	}
@@ -1455,6 +1456,8 @@ func TestNewAudit_Validation(t *testing.T) {
 	}{
 		{"root_null", `null`},
 		{"trailing_object", `{"abandoned":[]} {}`},
+		{"duplicate_advisory_key", `{"abandoned":[],"advisories":{"p/k":[],"p\u002fk":[]}}`},
+		{"duplicate_abandoned_key", `{"abandoned":{"p/k":null,"p/k":null}}`},
 		{"duplicate_ignored_key", `{"abandoned":[],"filter":{"nested":{"key":1,"key":2}}}`},
 		{"missing_abandoned", `{}`},
 		{"null_abandoned", `{"abandoned":null}`},

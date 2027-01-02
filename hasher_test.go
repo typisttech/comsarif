@@ -1,13 +1,15 @@
 package comsarif
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestPrimaryLocationLineHashesByLine(t *testing.T) {
+func TestPrimaryLocationLineHashes(t *testing.T) {
 	t.Parallel()
 
 	// Taken from https://github.com/github/codeql-action/blob/048d0ea295b6784a80010b29fd3af3ee29461dcd/src/fingerprints.test.ts
@@ -124,16 +126,59 @@ func TestPrimaryLocationLineHashesByLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want := make(map[int]string, len(tt.want))
-			for i, h := range tt.want {
-				want[i+1] = h
+			data := []byte(tt.content)
+			breaks := lineBreakOffsets(data)
+			var got []string
+			for _, hash := range primaryLocationLineHashes(data, breaks, len(breaks)+1) {
+				got = append(got, hash.String())
 			}
-
-			got := primaryLocationLineHashesByLine([]byte(tt.content))
-
-			if diff := cmp.Diff(want, got); diff != "" {
-				t.Errorf("primaryLocationLineHashesByLine() mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("primaryLocationLineHashes() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
+}
+
+func FuzzPrimaryLocationLineHashes(f *testing.F) {
+	f.Add("")
+	f.Add("\xc2\xc2\xc2 \xbe")
+	f.Add("a\r\nb\rc\n\n\t \r \n")
+	f.Add(strings.Repeat("a", 99) + "😀\n" + strings.Repeat("é", 101) + "\n")
+	f.Add(strings.Repeat("a\n", 105))
+	f.Fuzz(func(t *testing.T, input string) {
+		if len(input) > 8192 {
+			t.Skip()
+		}
+		// Independent reference: materialize the normalized UTF-16 input
+		// and hash each line's window from scratch.
+		s := strings.ReplaceAll(string([]rune(input)), "\r\n", "\n")
+		s = strings.ReplaceAll(s, "\r", "\n")
+		s = strings.ReplaceAll(s, " ", "")
+		s = strings.ReplaceAll(s, "\t", "")
+		units := append(utf16.Encode([]rune(s)), 65535)
+		units = append(units, make([]uint16, 100)...)
+		counts := make(map[uint64]int)
+		var want []string
+		for i := range len(units) - 100 {
+			if i != 0 && units[i-1] != '\n' {
+				continue
+			}
+			var hash uint64
+			for _, unit := range units[i : i+100] {
+				hash = 37*hash + uint64(unit)
+			}
+			counts[hash]++
+			want = append(want, fmt.Sprintf("%x:%d", hash, counts[hash]))
+		}
+
+		data := []byte(input)
+		breaks := lineBreakOffsets(data)
+		var got []string
+		for _, h := range primaryLocationLineHashes(data, breaks, len(breaks)+1) {
+			got = append(got, h.String())
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("line hashes (-want +got):\n%s", diff)
+		}
+	})
 }

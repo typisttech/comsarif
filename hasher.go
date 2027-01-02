@@ -1,41 +1,10 @@
 package comsarif
 
 import (
-	"fmt"
 	"strconv"
 	"unicode/utf16"
 	"unicode/utf8"
 )
-
-// primaryLocationLineHashesByLine computes hashes with
-// github/codeql-action/upload-sarif action's [algorithm].
-//
-// [algorithm]: https://github.com/github/codeql-action/blob/048d0ea295b6784a80010b29fd3af3ee29461dcd/src/fingerprints.ts
-func primaryLocationLineHashesByLine(data []byte) map[int]string {
-	h := newHasher()
-
-	// Feed UTF-16 code units without allocating a second copy of the file.
-	var units [2]uint16
-	for len(data) > 0 {
-		if data[0] < utf8.RuneSelf {
-			h.processCharacter(uint64(data[0]))
-			data = data[1:]
-			continue
-		}
-		r, size := utf8.DecodeRune(data)
-		for _, unit := range utf16.AppendRune(units[:0], r) {
-			h.processCharacter(uint64(unit))
-		}
-		data = data[size:]
-	}
-	h.processCharacter(lineHashEOF)
-
-	for range lineHashBlockSize {
-		h.flush()
-	}
-
-	return h.lineHashes
-}
 
 const (
 	lineHashBlockSize = 100
@@ -43,90 +12,97 @@ const (
 	lineHashEOF       = uint64(65535)
 )
 
-type hasher struct {
-	window      [lineHashBlockSize]uint64
-	lineNumbers [lineHashBlockSize]int
-	hashCounts  map[string]int
-	lineHashes  map[int]string
-	firstMod    uint64
-	hashRaw     uint64
-	index       int
-	lineNumber  int
-	lineStart   bool
-	prevCR      bool
+type lineHash struct {
+	value uint64
+	count int
 }
 
-func newHasher() *hasher {
-	h := &hasher{
-		hashCounts: make(map[string]int),
-		lineHashes: make(map[int]string),
-		firstMod:   lineHashFirstMod(),
-		lineStart:  true,
-	}
-	for i := range h.lineNumbers {
-		h.lineNumbers[i] = -1
-	}
-	return h
+func (h lineHash) String() string {
+	var buf [40]byte
+	b := strconv.AppendUint(buf[:0], h.value, 16)
+	b = append(b, ':')
+	return string(strconv.AppendInt(b, int64(h.count), 10))
 }
 
-func (h *hasher) flush() {
-	if h.lineNumbers[h.index] != -1 {
-		h.outputHash()
+// primaryLocationLineHashes computes hashes with
+// github/codeql-action/upload-sarif action's [algorithm].
+//
+// [algorithm]: https://github.com/github/codeql-action/blob/048d0ea295b6784a80010b29fd3af3ee29461dcd/src/fingerprints.ts
+func primaryLocationLineHashes(data []byte, breaks []int, last int) []lineHash {
+	h := hasher{
+		hashes:   make([]lineHash, 0, last),
+		counts:   make(map[uint64]int, last),
+		firstMod: 1,
 	}
-	h.updateHash(0)
-}
-
-func (h *hasher) outputHash() {
-	hashValue := strconv.FormatUint(h.hashRaw, 16)
-	h.hashCounts[hashValue]++
-	h.lineHashes[h.lineNumbers[h.index]] = fmt.Sprintf("%s:%d", hashValue, h.hashCounts[hashValue])
-	h.lineNumbers[h.index] = -1
-}
-
-func (h *hasher) updateHash(current uint64) {
-	begin := h.window[h.index]
-	h.window[h.index] = current
-	h.hashRaw = lineHashMod*h.hashRaw + current - h.firstMod*begin
-	h.index = (h.index + 1) % lineHashBlockSize
-}
-
-func (h *hasher) processCharacter(current uint64) {
-	if h.shouldSkipCharacter(current) {
-		h.prevCR = false
-		return
-	}
-	current = h.normalizeCharacter(current)
-	if h.lineNumbers[h.index] != -1 {
-		h.outputHash()
-	}
-	if h.lineStart {
-		h.lineStart = false
-		h.lineNumber++
-		h.lineNumbers[h.index] = h.lineNumber
-	}
-	if current == '\n' {
-		h.lineStart = true
-	}
-	h.updateHash(current)
-}
-
-func (h *hasher) shouldSkipCharacter(current uint64) bool {
-	return current == ' ' || current == '\t' || (h.prevCR && current == '\n')
-}
-
-func (h *hasher) normalizeCharacter(current uint64) uint64 {
-	if current == '\r' {
-		h.prevCR = true
-		return '\n'
-	}
-	h.prevCR = false
-	return current
-}
-
-func lineHashFirstMod() uint64 {
-	firstMod := uint64(1)
 	for range lineHashBlockSize {
-		firstMod *= lineHashMod
+		h.firstMod *= lineHashMod
 	}
-	return firstMod
+	start := 0
+	for _, end := range breaks {
+		h.writeLine(data[start:end], '\n')
+		if len(h.hashes) >= last {
+			return h.hashes
+		}
+		start = end + 1
+	}
+	h.writeLine(data[start:], lineHashEOF)
+	for range lineHashBlockSize {
+		h.write(0)
+	}
+	return h.hashes
+}
+
+type hasher struct {
+	window [lineHashBlockSize]struct {
+		prefix uint64
+		start  bool
+	}
+	hashes   []lineHash
+	counts   map[uint64]int
+	firstMod uint64
+	prefix   uint64
+	index    int
+}
+
+func (h *hasher) writeLine(data []byte, end uint64) {
+	start := h.index
+	h.window[start].prefix = h.prefix
+	h.window[start].start = true
+	for len(data) > 0 {
+		c := data[0]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r': // CR in CRLF
+			data = data[1:]
+			continue
+		case c < utf8.RuneSelf:
+			h.write(uint64(c))
+			data = data[1:]
+		default:
+			r, size := utf8.DecodeRune(data)
+			var units [2]uint16
+			for _, unit := range utf16.AppendRune(units[:0], r) {
+				h.write(uint64(unit))
+			}
+			data = data[size:]
+		}
+		// Once this line's window closes, its tail cannot affect any hash.
+		if !h.window[start].start {
+			return
+		}
+	}
+	h.write(end)
+}
+
+func (h *hasher) write(unit uint64) {
+	h.prefix = lineHashMod*h.prefix + unit
+	h.index = (h.index + 1) % lineHashBlockSize
+	slot := &h.window[h.index]
+	if slot.start {
+		// Subtract the prefix before this line, shifted by 100 UTF-16
+		// units. Count every occurrence, even on lines without packages.
+		value := h.prefix - h.firstMod*slot.prefix
+		h.counts[value]++
+		h.hashes = append(h.hashes, lineHash{value: value, count: h.counts[value]})
+		slot.start = false
+	}
 }

@@ -1,10 +1,13 @@
 package comsarif
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/owenrumney/go-sarif/v3/pkg/report/v210/sarif"
@@ -60,14 +63,16 @@ func TestNewRegions_Hashes(t *testing.T) {
 	  ]
 	}`
 
-	regs, err := newRegions(strings.NewReader(composerLock))
+	regs, err := newRegions(strings.NewReader(composerLock), nil)
 	if err != nil {
 		t.Fatalf("newRegions() unexpected error: %v", err)
 	}
 
-	lineHashes := primaryLocationLineHashesByLine([]byte(composerLock))
+	data := []byte(composerLock)
+	breaks := lineBreakOffsets(data)
+	lineHashes := primaryLocationLineHashes(data, breaks, len(breaks)+1)
 	for pkg, reg := range regs {
-		if got, want := reg.hash, lineHashes[reg.line]; got != want {
+		if got, want := reg.hash, lineHashes[reg.line-1].String(); got != want {
 			t.Errorf("newRegions() fingerprint for %q = %q, want %q", pkg, got, want)
 		}
 	}
@@ -652,6 +657,10 @@ func TestNewReport(t *testing.T) {
 			false,
 		},
 		{"empty_rootURI_and_lockURI", validAuditEmpty, validComposerLock, "", "", false},
+		{"invalid_root_uri", validAuditEmpty, validComposerLock, "%zz", "composer.lock", true},
+		{"invalid_unused_lock_uri", validAuditEmpty, validComposerLock, "/root", "%zz", false},
+		{"invalid_lock_uri", validAuditWithAdvisory, validComposerLock, "/root", "%zz", true},
+		{"backslash_in_uri", validAuditWithAbandonment, validComposerLock, "/root", `sub\composer.lock`, true},
 		{"invalid_audit_JSON", `not json`, validComposerLock, "", "", true},
 		{"invalid_composer_lock_JSON", validAuditEmpty, `not json`, "", "", true},
 		{
@@ -695,6 +704,9 @@ func TestNewReport(t *testing.T) {
 			}
 			if report == nil {
 				t.Fatal("NewReport() report is nil")
+			}
+			if err := report.Validate(); err != nil {
+				t.Errorf("generated report failed SARIF schema validation: %v", err)
 			}
 		})
 	}
@@ -994,4 +1006,52 @@ func rulesByID(t *testing.T, run *sarif.Run) map[string]*sarif.ReportingDescript
 		rules[*rule.ID] = rule
 	}
 	return rules
+}
+
+func TestNewReport_RuleIDCollision(t *testing.T) {
+	t.Parallel()
+
+	const lock = `{"packages":[{"name":"a/b"},{"name":"a/b/c"}],"packages-dev":[]}`
+	const input = `{"advisories":{
+		"a/b":[{"advisoryId":"c/d","packageName":"a/b","affectedVersions":"*"}],
+		"a/b/c":[{"advisoryId":"d","packageName":"a/b/c","affectedVersions":"*"}]
+	},"abandoned":[]}`
+	report, err := NewReport(strings.NewReader(input), strings.NewReader(lock), "/root", "composer.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := report.Runs[0]
+	if got := len(run.Tool.Driver.Rules); got != 2 {
+		t.Errorf("got %d rules, want 2", got)
+	}
+	if got := len(run.Results); got != 2 {
+		t.Errorf("got %d results, want 2", got)
+	}
+}
+
+func TestNewReport_ReadErrors(t *testing.T) {
+	t.Parallel()
+
+	// A reader can return the final bytes of a complete document and an
+	// error together. The next read would see only EOF.
+	fail := func(s string) io.Reader {
+		return iotest.DataErrReader(iotest.TimeoutReader(strings.NewReader(s)))
+	}
+	const audit = `{"abandoned":[]}`
+	const lock = `{"packages":[],"packages-dev":[]}`
+	if _, err := NewReport(fail(audit), strings.NewReader(lock), "", ""); err == nil {
+		t.Error("lost audit read error")
+	}
+	if _, err := NewReport(strings.NewReader(audit), fail(lock), "", ""); err == nil {
+		t.Error("lost lock read error")
+	}
+	joined := func(s string) io.Reader {
+		return io.MultiReader(strings.NewReader(s), iotest.ErrReader(errors.Join(io.EOF, iotest.ErrTimeout)))
+	}
+	if _, err := NewReport(joined(audit), strings.NewReader(lock), "", ""); err == nil {
+		t.Error("accepted audit read error joined with EOF")
+	}
+	if _, err := NewReport(strings.NewReader(audit), joined(lock), "", ""); err == nil {
+		t.Error("accepted lock read error joined with EOF")
+	}
 }

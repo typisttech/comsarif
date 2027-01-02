@@ -42,7 +42,7 @@ func BenchmarkParsing(b *testing.B) {
 		b.Run(fmt.Sprintf("lock/%d", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := newRegions(strings.NewReader(lock.String())); err != nil {
+				if _, err := newRegions(strings.NewReader(lock.String()), nil); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -56,7 +56,7 @@ func BenchmarkMalformedLock(b *testing.B) {
 			lock := `{"packages":[` + strings.Repeat("{},", n-1) + `{}],"packages-dev":[]}`
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := newRegions(strings.NewReader(lock)); err == nil {
+				if _, err := newRegions(strings.NewReader(lock), nil); err == nil {
 					b.Fatal("accepted a package without a name")
 				}
 			}
@@ -82,7 +82,7 @@ func BenchmarkMinifiedLock(b *testing.B) {
 			lock.WriteString(`],"packages-dev":[]}`)
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := newRegions(strings.NewReader(lock.String())); err != nil {
+				if _, err := newRegions(strings.NewReader(lock.String()), nil); err != nil {
 					b.Fatal(err)
 				}
 			}

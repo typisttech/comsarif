@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,11 +19,7 @@ type audit struct {
 
 func newAudit(r io.Reader) (audit, error) {
 	var raw *rawAudit
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return audit{}, fmt.Errorf("parse audit JSON: %v", err)
-	}
-	if err = json.Unmarshal(b, &raw); err != nil {
+	if err := json.UnmarshalRead(&inputReader{src: r}, &raw); err != nil {
 		return audit{}, fmt.Errorf("parse audit JSON: %v", err)
 	}
 
@@ -74,6 +71,7 @@ func (a advisory) help() string {
 	if strings.HasPrefix(a.id, "WPSECADV/WF/") {
 		title = strings.ReplaceAll(title, "\n### ", "\n\n")
 	}
+	sb.Grow(len(title) + len(a.packageName) + len(a.id) + len(a.affectedVersions) + 160)
 	sb.WriteString(title)
 	sb.WriteByte('\n')
 
@@ -110,8 +108,9 @@ func (a advisory) help() string {
 }
 
 func markdownRow(field, value string) string {
-	re := strings.NewReplacer("|", "\\|", "\n", "")
-	return fmt.Sprintf("| %s | %s |\n", field, re.Replace(value))
+	value = strings.ReplaceAll(value, "|", `\|`)
+	value = strings.ReplaceAll(value, "\n", "")
+	return "| " + field + " | " + value + " |\n"
 }
 
 func (a advisory) ruleID() string {
@@ -242,9 +241,9 @@ type rawAudit struct {
 // be treated as an empty map.
 type rawAdvisories map[string][]rawAdvisory
 
-func (as *rawAdvisories) UnmarshalJSON(b []byte) error {
+func (as *rawAdvisories) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var m map[string][]rawAdvisory
-	if err := unmarshalJSONObjectOrEmptyArray(b, &m); err != nil {
+	if err := unmarshalJSONObjectOrEmptyArray(dec, &m); err != nil {
 		return err
 	}
 	*as = m
@@ -257,7 +256,11 @@ func (as *rawAdvisories) normalize() ([]advisory, error) {
 	}
 	m := *as
 
-	var advs []advisory
+	var count int
+	for _, raws := range m {
+		count += len(raws)
+	}
+	advs := slices.Grow([]advisory(nil), count)
 	for pkg, raws := range m {
 		if err := validatePackageName(pkg); err != nil {
 			return nil, fmt.Errorf("package name %q: %w", pkg, err)
@@ -384,9 +387,9 @@ func (s rawAdvisorySource) normalize() advisorySource {
 // an empty array.
 type rawAbandonments map[string]*string
 
-func (as *rawAbandonments) UnmarshalJSON(b []byte) error {
+func (as *rawAbandonments) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var m map[string]*string
-	if err := unmarshalJSONObjectOrEmptyArray(b, &m); err != nil {
+	if err := unmarshalJSONObjectOrEmptyArray(dec, &m); err != nil {
 		return err
 	}
 	*as = m
@@ -409,22 +412,22 @@ func (as rawAbandonments) normalize() ([]abandonment, error) {
 	return norms, nil
 }
 
-func unmarshalJSONObjectOrEmptyArray[T any](b []byte, dst *map[string]T) error {
-	b = bytes.TrimSpace(b)
-	if len(b) == 0 {
-		return errors.New("expected object or empty array")
-	}
-
-	switch b[0] {
-	case '[':
-		inner := bytes.TrimSpace(b[1:])
-		if !bytes.Equal(inner, []byte("]")) {
+func unmarshalJSONObjectOrEmptyArray[T any](dec *jsontext.Decoder, dst *map[string]T) error {
+	switch dec.PeekKind() {
+	case jsontext.KindBeginArray:
+		if err := expectDelim(dec, '['); err != nil {
+			return err
+		}
+		if dec.PeekKind() != jsontext.KindEndArray {
 			return errors.New("expected empty array")
+		}
+		if err := expectDelim(dec, ']'); err != nil {
+			return err
 		}
 		*dst = map[string]T{}
 		return nil
-	case '{':
-		return json.Unmarshal(b, dst)
+	case jsontext.KindBeginObject:
+		return json.UnmarshalDecode(dec, dst)
 	default:
 		return errors.New("expected object or empty array")
 	}

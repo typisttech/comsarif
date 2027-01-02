@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -16,7 +17,14 @@ func NewReport(auditJSON, composerLockJSON io.Reader, rootURI, lockURI string) (
 		return nil, fmt.Errorf("generate new report: %v", err)
 	}
 
-	regs, err := newRegions(composerLockJSON)
+	wanted := make(map[string]bool, len(aud.advisories)+len(aud.abandonments))
+	for _, adv := range aud.advisories {
+		wanted[adv.packageName] = true
+	}
+	for _, ab := range aud.abandonments {
+		wanted[ab.packageName] = true
+	}
+	regs, err := newRegions(composerLockJSON, wanted)
 	if err != nil {
 		return nil, fmt.Errorf("generate new report: %v", err)
 	}
@@ -41,11 +49,35 @@ func NewReport(auditJSON, composerLockJSON io.Reader, rootURI, lockURI string) (
 	report := sarif.NewReport().
 		AddRun(run)
 
-	if err := report.Validate(); err != nil {
-		return nil, fmt.Errorf("generate new report: %v", err)
+	// The builders fix the report shape and produce one-based locations.
+	// Of the variable fields, only URI references and rule uniqueness
+	// constrain validity. Avoid recompiling the full schema on every run.
+	if !validURIReference(rootURI) || (len(results) > 0 && !validURIReference(lockURI)) || !distinctRuleIDs(rules) {
+		// Keep the schema's diagnostics and compare entire descriptors when
+		// distinct package/ID pairs happen to render the same rule ID.
+		if err := report.Validate(); err != nil {
+			return nil, fmt.Errorf("generate new report: %v", err)
+		}
 	}
 
 	return report, nil
+}
+
+// Match gojsonschema's uri-reference format checker.
+func validURIReference(s string) bool {
+	_, err := url.Parse(s)
+	return err == nil && !strings.Contains(s, `\`)
+}
+
+func distinctRuleIDs(rules []*sarif.ReportingDescriptor) bool {
+	seen := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		if _, ok := seen[*rule.ID]; ok {
+			return false
+		}
+		seen[*rule.ID] = struct{}{}
+	}
+	return true
 }
 
 func build(

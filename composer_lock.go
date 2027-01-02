@@ -20,35 +20,83 @@ type region struct {
 	hash        string
 }
 
-func newRegions(r io.Reader) (regions, error) {
-	// TODO: Find a way to read it in chunks instead of io.ReadAll
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return nil, fmt.Errorf("read composer.lock JSON: %v", err)
-	}
+type packageOffset struct {
+	name   string
+	offset int
+}
 
-	regs, err := parseRegions(data)
+type packageIndex struct {
+	seen       map[string]bool
+	wanted     map[string]bool
+	entries    []packageOffset
+	source     bytes.Buffer
+	extraLines int
+}
+
+// Write keeps the original text through the last requested name and its
+// fingerprint window. Each LF contributes a UTF-16 unit, so 100 further
+// LFs suffice even if every intervening line is blank. The decoder still
+// reads and validates the rest of the file.
+func (index *packageIndex) Write(p []byte) (int, error) {
+	if index.wanted != nil && len(index.entries) == len(index.wanted) {
+		if len(index.entries) == 0 || index.extraLines >= lineHashBlockSize {
+			return len(p), nil
+		}
+		index.extraLines += bytes.Count(p, []byte("\n"))
+	}
+	n, _ := index.source.Write(p) // bytes.Buffer.Write always succeeds.
+	return n, nil
+}
+
+// newRegions validates every package, but only locates packages with
+// findings. A nil selection requests all regions.
+func newRegions(r io.Reader, wanted map[string]bool) (regions, error) {
+	index := &packageIndex{seen: make(map[string]bool), wanted: wanted}
+	input := &inputReader{src: r}
+	err := parsePackages(jsontext.NewDecoder(io.TeeReader(input, index)), index)
+	if input.err != nil && input.err != io.EOF { //nolint:errorlint // Only an unwrapped EOF denotes a clean read.
+		return nil, fmt.Errorf("read composer.lock JSON: %v", input.err)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	lineHashes := primaryLocationLineHashesByLine(data)
-	for pkg, reg := range regs {
-		hash, ok := lineHashes[reg.line]
-		if !ok {
-			return nil, fmt.Errorf("hash composer.lock line %d for package %q", reg.line, pkg)
-		}
+	return index.regions(), nil
+}
 
-		reg.hash = hash
-		regs[pkg] = reg
+func (index *packageIndex) regions() regions {
+	regs := make(regions, len(index.entries))
+	if len(index.entries) == 0 {
+		return regs
 	}
 
-	return regs, nil
+	data := index.source.Bytes()
+	breaks := lineBreakOffsets(data)
+	last := sort.SearchInts(breaks, index.entries[len(index.entries)-1].offset) + 1
+	hashes := primaryLocationLineHashes(data, breaks, last)
+	var reg region
+	line := 1
+	for _, entry := range index.entries {
+		// Offsets are in file order. All packages on a line share a region.
+		for line <= len(breaks) && breaks[line-1] < entry.offset {
+			line++
+		}
+		if line != reg.line {
+			reg = regionAt(data, breaks, line)
+			reg.hash = hashes[line-1].String()
+		}
+		regs[entry.name] = reg
+	}
+	return regs
 }
 
 // lineBreakOffsets records the last byte of each LF, CRLF or lone CR.
 func lineBreakOffsets(data []byte) []int {
-	offsets := make([]int, 0, bytes.Count(data, []byte("\n")))
+	n := bytes.Count(data, []byte("\n"))
+	if n == 0 && !bytes.ContainsRune(data, '\r') {
+		return nil
+	}
+	offsets := make([]int, 0, n)
 	for i, b := range data {
 		if b == '\n' || (b == '\r' && (i+1 == len(data) || data[i+1] != '\n')) {
 			offsets = append(offsets, i)
@@ -57,52 +105,49 @@ func lineBreakOffsets(data []byte) []int {
 	return offsets
 }
 
-func parseRegions(data []byte) (regions, error) {
-	lines := newLineRegions(data)
-	decoder := jsontext.NewDecoder(bytes.NewReader(data))
+func parsePackages(decoder *jsontext.Decoder, index *packageIndex) error {
 	if err := expectDelim(decoder, '{'); err != nil {
-		return nil, fmt.Errorf("parse composer.lock: %v", err)
+		return fmt.Errorf("parse composer.lock: %v", err)
 	}
 
-	regs := make(regions)
 	seen := make(map[string]bool, 2)
 	for decoder.PeekKind() != jsontext.KindEndObject {
 		field, err := nextJSONString(decoder)
 		if err != nil {
-			return nil, fmt.Errorf("parse composer.lock: parse top level object key: %v", err)
+			return fmt.Errorf("parse composer.lock: parse top level object key: %v", err)
 		}
 
 		switch field {
 		case "packages", "packages-dev":
-			if err = parsePackageArray(decoder, field, &lines, regs); err != nil {
-				return nil, fmt.Errorf("parse composer.lock: %w", err)
+			if err = parsePackageArray(decoder, field, index); err != nil {
+				return fmt.Errorf("parse composer.lock: %w", err)
 			}
 			seen[field] = true
 		default:
 			if err = decoder.SkipValue(); err != nil {
-				return nil, fmt.Errorf("parse composer.lock field %q: %w", field, err)
+				return fmt.Errorf("parse composer.lock field %q: %w", field, err)
 			}
 		}
 	}
 
 	if err := expectDelim(decoder, '}'); err != nil {
-		return nil, fmt.Errorf("parse composer.lock: %v", err)
+		return fmt.Errorf("parse composer.lock: %v", err)
 	}
 
 	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("parse composer.lock: trailing data")
+		return errors.New("parse composer.lock: trailing data")
 	}
 
 	for _, field := range []string{"packages", "packages-dev"} {
 		if !seen[field] {
-			return nil, fmt.Errorf("parse composer.lock: missing %q array", field)
+			return fmt.Errorf("parse composer.lock: missing %q array", field)
 		}
 	}
 
-	return regs, nil
+	return nil
 }
 
-func parsePackageArray(decoder *jsontext.Decoder, field string, lines *lineRegions, regions regions) error {
+func parsePackageArray(decoder *jsontext.Decoder, field string, index *packageIndex) error {
 	if err := expectDelim(decoder, '['); err != nil {
 		return fmt.Errorf("%s: %w", field, err)
 	}
@@ -112,16 +157,19 @@ func parsePackageArray(decoder *jsontext.Decoder, field string, lines *lineRegio
 			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
 
-		pkg, reg, err := locatePackageRegion(decoder, lines)
+		pkg, offset, err := locatePackageName(decoder)
 		if err != nil {
 			return fmt.Errorf("%s[%d]: %w", field, i, err)
 		}
 
 		identity := packageIdentity(pkg)
-		if _, ok := regions[identity]; ok {
+		if index.seen[identity] {
 			return fmt.Errorf("%s[%d]: duplicate package %q", field, i, pkg)
 		}
-		regions[identity] = reg
+		index.seen[identity] = true
+		if index.wanted == nil || index.wanted[identity] {
+			index.entries = append(index.entries, packageOffset{name: identity, offset: offset})
+		}
 
 		if err := expectDelim(decoder, '}'); err != nil {
 			return fmt.Errorf("%s[%d] package %q: %w", field, i, pkg, err)
@@ -131,19 +179,19 @@ func parsePackageArray(decoder *jsontext.Decoder, field string, lines *lineRegio
 	return expectDelim(decoder, ']')
 }
 
-func locatePackageRegion(decoder *jsontext.Decoder, lines *lineRegions) (string, region, error) {
+func locatePackageName(decoder *jsontext.Decoder) (string, int, error) {
 	var name string
 	var offset int64
 
 	for decoder.PeekKind() != jsontext.KindEndObject {
-		field, err := nextJSONString(decoder)
+		field, err := decoder.ReadToken()
 		if err != nil {
-			return "", region{}, fmt.Errorf("parse package field: %v", err)
+			return "", 0, fmt.Errorf("parse package field: %v", err)
 		}
 
-		if field != "name" {
+		if field.String() != "name" {
 			if err = decoder.SkipValue(); err != nil {
-				return "", region{}, fmt.Errorf("parse package field %q: %w", field, err)
+				return "", 0, fmt.Errorf("parse package field %q: %w", decoder.StackPointer(), err)
 			}
 			continue
 		}
@@ -151,61 +199,39 @@ func locatePackageRegion(decoder *jsontext.Decoder, lines *lineRegions) (string,
 		offset = decoder.InputOffset()
 		val, err := nextJSONString(decoder)
 		if err != nil {
-			return "", region{}, fmt.Errorf("parse package name value: %v", err)
+			return "", 0, fmt.Errorf("parse package name value: %v", err)
 		}
 		if err := validatePackageName(val); err != nil {
-			return "", region{}, fmt.Errorf("name %q: %w", val, err)
+			return "", 0, fmt.Errorf("name %q: %w", val, err)
 		}
 		name = val
 	}
 
 	if name == "" {
-		return "", region{}, errors.New("package object missing name")
+		return "", 0, errors.New("package object missing name")
 	}
 
-	reg, err := lines.regionAt(int(offset))
-	return name, reg, err
+	return name, int(offset), nil
 }
 
-type lineRegions struct {
-	data   []byte
-	breaks []int
-	last   region
-}
-
-func newLineRegions(data []byte) lineRegions {
-	return lineRegions{data: data, breaks: lineBreakOffsets(data)}
-}
-
-func (l *lineRegions) regionAt(offset int) (region, error) {
-	line := sort.SearchInts(l.breaks, offset) + 1
-	// Package offsets are read in file order, so only the latest line can repeat.
-	if line == l.last.line {
-		return l.last, nil
-	}
-
+// The decoder has already read a quoted name key on this line.
+func regionAt(data []byte, breaks []int, line int) region {
 	start := 0
 	if line > 1 {
-		start = l.breaks[line-2] + 1
+		start = breaks[line-2] + 1
 	}
-	end := len(l.data)
-	if line-1 < len(l.breaks) {
-		end = l.breaks[line-1]
+	end := len(data)
+	if line <= len(breaks) {
+		end = breaks[line-1]
 	}
-
-	lineData := l.data[start:end]
-	before, _, ok := bytes.Cut(lineData, []byte{'"'})
-	if !ok {
-		return region{}, errors.New("package name line missing quotes")
-	}
+	lineData := data[start:end]
+	firstQuote := bytes.IndexByte(lineData, '"')
 	lastQuote := bytes.LastIndexByte(lineData, '"')
-
-	l.last = region{
+	return region{
 		line:        line,
-		startColumn: utf16Column(before),
+		startColumn: utf16Column(lineData[:firstQuote]),
 		endColumn:   utf16Column(lineData[:lastQuote+1]),
 	}
-	return l.last, nil
 }
 
 // utf16Column returns the one-based column after the given source prefix.
